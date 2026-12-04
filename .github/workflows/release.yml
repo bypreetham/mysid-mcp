@@ -25,6 +25,11 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
+      - name: Install musl tools (Linux only)
+        if: ${{ matrix.musl }}
+        run: sudo apt-get install -y musl-tools
+        shell: bash
+
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
 
@@ -65,14 +70,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-22.04, target: x86_64-unknown-linux-gnu, asset: mysid-linux-x64 }
-          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-gnu, asset: mysid-linux-arm64 }
+          - { os: ubuntu-22.04,     target: x86_64-unknown-linux-musl,   asset: mysid-linux-x64,   musl: true }
+          - { os: ubuntu-22.04-arm, target: aarch64-unknown-linux-musl,  asset: mysid-linux-arm64, musl: true }
           - { os: macos-latest, target: aarch64-apple-darwin, asset: mysid-macos-arm64 }
           - { os: macos-latest, target: x86_64-apple-darwin, asset: mysid-macos-x64 }
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Install musl tools (Linux only)
+        if: ${{ matrix.musl }}
+        run: sudo apt-get install -y musl-tools
+        shell: bash
 
       - name: Setup Rust Toolchain
         uses: dtolnay/rust-toolchain@stable
