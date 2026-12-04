@@ -59,13 +59,18 @@ pub(crate) fn get_mcp_tools_list() -> Value {
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "description": "Search pattern or regex" },
+                    "paths": { "type": "string", "description": "Optional file or folder (or comma-separated list) to scope the search to, instead of the whole workspace, e.g. 'src/foo.kt' or 'src/ui,src/data'" },
                     "types": { "type": "string", "description": "Optional comma-separated file extensions (e.g. 'kt,cpp,rs')" },
                     "max_results": { "type": "integer", "description": "Maximum match entries to return (default 15, up to 500)" },
                     "offset": { "type": "integer", "description": "Skip the first n matches (next page)" },
                     "count": { "type": "boolean", "description": "Per-file summary: matching lines per file, most first, no hit text" },
                     "context": { "type": "integer", "description": "Context lines around each match (default: 1)" },
+                    "per_file": { "type": "integer", "description": "Cap matches shown per file (0 = no limit); extra ones are reported as '+n more'" },
                     "group": { "type": "boolean", "description": "File name once, then 'line: text' under it (fewer tokens)" },
-                    "all": { "type": "boolean", "description": "Also search md, txt and rst files" }
+                    "all": { "type": "boolean", "description": "Also search md, txt and rst files" },
+                    "vendor": { "type": "boolean", "description": "Also search external/, third_party/, vendor/ (copied libraries: left out by default)" },
+                    "case_sensitive": { "type": "boolean", "description": "Case-sensitive search (default: false)" },
+                    "is_regex": { "type": "boolean", "description": "Treat query as a regular expression (auto-detected otherwise)" }
                 },
                 "required": ["query"]
             }

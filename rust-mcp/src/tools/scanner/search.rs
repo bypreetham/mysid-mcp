@@ -481,6 +481,15 @@ fn looks_like_regex(q: &str) -> bool {
 /// Extra command-line words (`search "^class" LibraryScanner.kt src/ui`) that name existing files or
 /// directories become the places to search; any other extra word stays part of the query.
 fn extract_scopes(params: &Value, root: &Path, root_str: &str, terms: &mut Vec<String>) -> Result<Vec<PathBuf>, String> {
+    // `paths`: an MCP caller's explicit way to scope a search to one or more files/folders
+    // (a string, a comma-separated list, or an array). Every entry here is a path, not a
+    // maybe-path heuristic, so an invalid one is always an error (unlike `extra` below).
+    let explicit_paths: Vec<String> = match params.get("paths").or_else(|| params.get("path")) {
+        Some(Value::String(s)) => s.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect(),
+        Some(Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(|s| s.trim().to_string())).filter(|p| !p.is_empty()).collect(),
+        _ => Vec::new(),
+    };
+
     let extra: Vec<String> = params
         .get("extra")
         .and_then(|v| v.as_array())
@@ -488,6 +497,18 @@ fn extract_scopes(params: &Value, root: &Path, root_str: &str, terms: &mut Vec<S
         .unwrap_or_default();
 
     let mut scopes: Vec<PathBuf> = Vec::new();
+    for tok in explicit_paths {
+        let direct = root.join(&tok);
+        if direct.exists() {
+            scopes.push(direct);
+            continue;
+        }
+        match resolve_file_in_workspace(root, &tok, root_str) {
+            Ok(p) => scopes.push(p),
+            Err(_) => return Err(format!("ERROR: path not found: {}", tok)),
+        }
+    }
+
     let mut words: Vec<String> = Vec::new();
     for tok in extra.into_iter().filter(|t| !t.is_empty()) {
         let has_sep = tok.contains('/') || tok.contains('\\');
@@ -654,6 +675,40 @@ class Foo {
 
         let missing = json!({ "extra": ["no/such/file.kt"] });
         assert!(extract_scopes(&missing, &dir, &root, &mut vec!["x".to_string()]).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// An MCP caller cannot pass bare positional words (that's a CLI-only convenience), so it needs
+    /// an explicit way to scope a search to a file or folder: the `paths` parameter.
+    #[test]
+    fn paths_param_scopes_explicitly_and_a_missing_one_is_always_an_error() {
+        let dir = std::env::temp_dir().join(format!("mysid-paths-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::write(dir.join("src").join("A.kt"), "class A\n").unwrap();
+        std::fs::write(dir.join("src").join("B.kt"), "class B\n").unwrap();
+        let root = dir.to_string_lossy().to_string();
+
+        let one = json!({ "paths": "src/A.kt" });
+        assert_eq!(extract_scopes(&one, &dir, &root, &mut vec!["x".to_string()]).unwrap(), vec![dir.join("src/A.kt")]);
+
+        let csv = json!({ "paths": "src/A.kt, src/B.kt" });
+        assert_eq!(
+            extract_scopes(&csv, &dir, &root, &mut vec!["x".to_string()]).unwrap(),
+            vec![dir.join("src/A.kt"), dir.join("src/B.kt")]
+        );
+
+        let arr = json!({ "paths": ["src/A.kt", "src/B.kt"] });
+        assert_eq!(
+            extract_scopes(&arr, &dir, &root, &mut vec!["x".to_string()]).unwrap().len(),
+            2
+        );
+
+        // Unlike `extra`, which treats a path-like word that doesn't exist as part of the query,
+        // `paths` is unambiguous: every entry must be a real file or folder.
+        let missing = json!({ "paths": "src/nope.kt" });
+        assert!(extract_scopes(&missing, &dir, &root, &mut vec!["x".to_string()]).is_err());
+
         let _ = std::fs::remove_dir_all(&dir);
     }
 

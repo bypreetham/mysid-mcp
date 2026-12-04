@@ -7,6 +7,31 @@ pub(crate) fn get_tool_help(tool: &str) -> Option<&'static str> {
         "remaining" | "rest" | "more" => Some(get_remaining_help()),
         "vcs" | "versioncontrol" => Some(get_vcs_help()),
         "symbols" => Some("mysid symbols: the symbols of one file, one per line\n\nUsage:\n  mysid symbols <file>      [KIND] name line N, for every class, function and method (file name only: Foo.kt)\n\nCheaper than mysid overview when only the names and line numbers matter; overview adds signatures and parameters.\n"),
+        "start" | "stop" => Some(
+            "mysid start / mysid stop: a real, always-on MCP server, one per workspace\n\n\
+Description:\n  \
+  By default `mysid` (no command) is spawned fresh by your MCP client over stdio and exits when\n  \
+  the client disconnects. `mysid start` instead launches one persistent server for a workspace;\n  \
+  every `mysid` your MCP client spawns there afterwards notices it and proxies into it instead of\n  \
+  handling requests itself, with no change to the client's own `{\"command\": \"mysid\"}` registration.\n  \
+  One server per workspace (never one shared across projects), so a tool call is never ambiguous\n  \
+  about which project it is for.\n\n\
+Usage:\n  \
+  mysid start [folder]            Start (or report) the server for a workspace; default: this one (cwd/env/pin)\n  \
+  mysid stop [folder]             Stop the server for a workspace; default: this one\n  \
+  mysid stop --all                Stop every server currently running, for every workspace\n\n\
+Notes:\n  \
+  Both are idempotent: `start` on an already-running server just reports it; `stop` on one that\n  \
+  isn't running says so. A server that crashed leaves a stale record, which the next `start` or\n  \
+  `stop` for that workspace notices and cleans up on its own.\n  \
+  Clients already running need restarting once after `mysid start` so their next call picks up\n  \
+  the server instead of spawning its own handling.\n\n\
+Examples:\n  \
+  mysid start\n  \
+  mysid start ../other-project\n  \
+  mysid stop\n  \
+  mysid stop --all\n"
+        ),
         "all" | "full" | "commands" => Some(get_full_help()),
         "replace" => Some(
             "mysid replace: project-wide rename (changes EVERY file that contains the text)\n\n\
@@ -54,7 +79,7 @@ Description:\n  \
   High-speed regex/string search across the workspace respecting .gitignore.\n  \
   Returns token-lean 1-line hits (Foo.kt:12: snippet); pass those file names to read/patch.\n\n\
 Usage:\n  \
-  mysid search <query> [options]\n\n\
+  mysid search <query> [file-or-folder ...] [options]\n\n\
 Options:\n  \
   --types <ext1,ext2>   Filter by file extensions (e.g. --types kt,cpp)\n  \
   --max <n>             Maximum results to return (default: 15, max: 500)\n  \
@@ -62,14 +87,21 @@ Options:\n  \
   --regex               Treat query as regular expression (default: false)
   --count               Per-file summary: how many matching lines in each file (most first), no hit text
   --offset <n>          Skip the first n matches (the next page of a long result)
+  --per-file <n>        Cap matches shown per file (0 = no limit); extras reported as '+n more'
   --group               Group hits by file (file name once, then '  line: text'): fewer tokens
   --all                 Also search md, txt and rst files (left out by default so prose does not drown code hits)
   --vendor              Also search external/, third_party/, vendor/ (copied libraries: left out by default)\n  \
   --context <n>         Show n context lines around matches (max: 2)\n\n\
+Scoping to a file or folder:\n  \
+  Extra words that name an existing file or folder scope the search to it/them instead of the whole\n  \
+  workspace; any other extra word stays part of the query. Through the MCP tool (no bare positional\n  \
+  words there) pass the same thing as --paths (a file, a folder, or a comma-separated list).\n\n\
 Examples:\n  \
   mysid search \"pref_bluetooth\"\n  \
   mysid search \"resolveAudioStream\" --types kt\n  \
-  mysid search \"Java_com_hypersonus\" --types cpp --max 20\n"
+  mysid search \"Java_com_hypersonus\" --types cpp --max 20\n  \
+  mysid search \"TODO\" src/ui                       # only under src/ui\n  \
+  mysid search \"execute_search\" src/tools/scanner/search.rs   # only that file\n"
         ),
         "mkdir" => Some(
             "mysid mkdir: Recursive directory creation\n\n\

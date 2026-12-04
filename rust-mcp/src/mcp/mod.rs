@@ -1,5 +1,6 @@
-//! The MCP server: JSON-RPC over stdin / stdout.
+//! The MCP server: JSON-RPC over stdin / stdout, or proxied into the shared one `mysid start` runs.
 
+pub mod daemon;
 pub mod protocol;
 pub mod tool_list;
 
@@ -25,12 +26,22 @@ pub fn run() {
         println!("\n(`mysid` with no command starts the MCP server on stdin/stdout; launch it from an MCP client.)");
         return;
     }
+    // The same cwd/env/pin resolution every command uses: if it lands in a workspace that
+    // `mysid start` already has a server for, become a thin proxy into it instead of handling
+    // this session ourselves, so every client's existing `{"command": "mysid"}` registration ends
+    // up talking to that one shared process. Falls through to serving it directly otherwise (no
+    // workspace found, no daemon for it, or it died between the check and now).
+    let workspace_mgr = WorkspaceManager::new();
+    let root = workspace_mgr.get_current();
+    if daemon::try_proxy(root.as_deref()) {
+        return;
+    }
     eprintln!("mysid: MCP server ready on stdio (JSON-RPC). For the command line, run `mysid help`.");
     let stdin = io::stdin();
     let stdout = io::stdout();
     let mut handle = stdout.lock();
 
-    let workspace_mgr = Arc::new(Mutex::new(WorkspaceManager::new()));
+    let workspace_mgr = Arc::new(Mutex::new(workspace_mgr));
 
     for line in stdin.lock().lines() {
         let line_text = match line {
@@ -42,31 +53,35 @@ pub fn run() {
             continue;
         }
 
-        let request: JsonRpcRequest = match serde_json::from_str(&line_text) {
-            Ok(req) => req,
-            Err(e) => {
-                let err_resp = JsonRpcErrorResponse {
-                    jsonrpc: "2.0".to_string(),
-                    error: JsonRpcError {
-                        code: -32700,
-                        message: format!("Parse error: {}", e),
-                    },
-                    id: json!(null),
-                };
-                let _ = writeln!(handle, "{}", serde_json::to_string(&err_resp).unwrap());
-                let _ = handle.flush();
-                continue;
-            }
-        };
+        handle_request_line(&line_text, &workspace_mgr, &mut handle);
+    }
+}
 
-        // If request has no id (JSON-RPC notification), do not send any response
-        let req_id = match request.id {
-            Some(ref id) if !id.is_null() => id.clone(),
-            _ => {
-                // Notifications: e.g. "notifications/initialized"
-                continue;
-            }
-        };
+/// Parses one JSON-RPC line and writes its response (or nothing, for a notification). Shared by
+/// the per-process stdio loop above and each session `daemon::run_daemon` accepts.
+pub fn handle_request_line(line_text: &str, workspace_mgr: &Arc<Mutex<WorkspaceManager>>, handle: &mut impl Write) {
+    let request: JsonRpcRequest = match serde_json::from_str(line_text) {
+        Ok(req) => req,
+        Err(e) => {
+            let err_resp = JsonRpcErrorResponse {
+                jsonrpc: "2.0".to_string(),
+                error: JsonRpcError {
+                    code: -32700,
+                    message: format!("Parse error: {}", e),
+                },
+                id: json!(null),
+            };
+            let _ = writeln!(handle, "{}", serde_json::to_string(&err_resp).unwrap());
+            let _ = handle.flush();
+            return;
+        }
+    };
+
+    // If request has no id (JSON-RPC notification), do not send any response
+    let req_id = match request.id {
+        Some(ref id) if !id.is_null() => id.clone(),
+        _ => return, // Notifications: e.g. "notifications/initialized"
+    };
 
         let default_root: Option<String> = workspace_mgr.lock().unwrap().get_current();
 
@@ -165,5 +180,4 @@ pub fn run() {
                 let _ = handle.flush();
             }
         }
-    }
 }

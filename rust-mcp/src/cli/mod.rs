@@ -33,6 +33,30 @@ pub fn run(args: &[String]) -> bool {
         return true;
     }
 
+    // Internal: the detached, always-on per-workspace server `mysid start` launches (see mcp/daemon.rs).
+    if args.len() == 2 && args[0] == "__mcp_daemon" {
+        crate::mcp::daemon::run_daemon(&args[1]);
+        return true;
+    }
+    // `mysid start [folder]` / `mysid stop [folder] [--all]`: resolved the same way every other
+    // command resolves its workspace (cwd/env/pin/saved), unless a folder is given explicitly.
+    // `-h` / `--help` / `help` fall through to the usual help handling below instead of running.
+    if !args.is_empty()
+        && matches!(args[0].as_str(), "start" | "stop")
+        && !args.iter().any(|a| a == "-h" || a == "--help" || a == "help")
+    {
+        let all = args[1..].iter().any(|a| a == "--all");
+        let explicit = args[1..].iter().find(|a| !a.starts_with("--")).cloned();
+        let root = explicit.or_else(|| WorkspaceManager::new_cli().get_current());
+        let out = if args[0] == "start" {
+            crate::mcp::daemon::start_cmd(root.as_deref())
+        } else {
+            crate::mcp::daemon::stop_cmd(root.as_deref(), all)
+        };
+        println!("{}", out);
+        return true;
+    }
+
     // ── CLI Mode (standalone terminal execution without Python) ───────────────
     if args.len() == 1 && matches!(args[0].as_str(), "--version" | "-V" | "version") {
         println!("mysid {}", env!("CARGO_PKG_VERSION"));
