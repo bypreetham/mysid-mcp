@@ -126,6 +126,11 @@ fn build_text(sym: &SymbolRow, root: &Path) -> String {
     }
 }
 
+/// Public re-export so `find_similar` can build the same text representation.
+pub fn read_lines_pub(root: &Path, rel: &str, start: usize, end: usize) -> String {
+    read_lines(root, rel, start, end)
+}
+
 fn read_lines(root: &Path, rel: &str, start: usize, end: usize) -> String {
     let abs = root.join(rel);
     let Ok(content) = std::fs::read_to_string(&abs) else { return String::new() };
