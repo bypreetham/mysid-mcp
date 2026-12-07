@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::Result;
 
 /// Bump when the schema changes. The index is a cache, so a mismatch rebuilds it from scratch.
-const SCHEMA_VERSION: i32 = 5;
+const SCHEMA_VERSION: i32 = 6;
 
 const SCHEMA: &str = "
 CREATE TABLE files (
@@ -63,9 +63,15 @@ CREATE TABLE signatures (
     PRIMARY KEY (file_id, ord)
 ) WITHOUT ROWID;
 CREATE INDEX idx_signatures_name ON signatures(name);
+-- Semantic embeddings: populated only when built with the `semantic` feature.
+CREATE TABLE IF NOT EXISTS embed_meta (
+    symbol_id  INTEGER PRIMARY KEY REFERENCES symbols(id) ON DELETE CASCADE,
+    file_mtime INTEGER NOT NULL
+);
 ";
 
 const DROP_ALL: &str = "
+DROP TABLE IF EXISTS embed_meta;
 DROP TABLE IF EXISTS signatures;
 DROP TABLE IF EXISTS edges;
 DROP TABLE IF EXISTS call_sites;

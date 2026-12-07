@@ -16,7 +16,7 @@ pub(crate) const KNOWN_COMMANDS: &[&str] = &[
     "list_dir", "ls", "dir", "listdir", "mkdir", "rename", "mv", "delete", "rm", "file", "exec", "run",
     "lint", "check", "symbols", "overview", "signatures", "build", "release", "aab", "install",
     "apply", "list", "commit", "history", "checkpoint", "diff", "restore", "skill", "new", "debug", "dev", "deps", "test", "status", "branch", "copy", "cp", "publish", "bootstrap", "doctor", "health", "clean", "tree", "init", "vcs", "git", "purge", "msvc", "cl", "emsdk", "wasm", "android", "convert", "devices", "wifi", "connect_wifi", "inspect_symbol", "set", "set_workspace", "setworkspace", "start", "stop",
-    "get_workspace", "getworkspace", "help",
+    "get_workspace", "getworkspace", "help", "semantic_search", "index",
 ];
 
 pub(crate) fn dispatch_method(method: &str, params: &Value, default_root: Option<&str>, workspace_mgr: &Arc<Mutex<WorkspaceManager>>) -> String {
@@ -207,6 +207,21 @@ chosen from: {}
             tools::doctor::execute_doctor(&p, default_root)
         }
         "tree" => tools::scanner::orient::execute_tree(params, default_root),
+        #[cfg(feature = "semantic")]
+        "semantic_search" => tools::scanner::semantic_search::execute_semantic_search(params, default_root),
+        #[cfg(feature = "semantic")]
+        "index" => {
+            let root_str = match crate::tools::workspace::resolve_root(params, "project_path", default_root) {
+                Ok(p) => p,
+                Err(e) => return e,
+            };
+            let root = Path::new(&root_str);
+            let index = crate::index::Index::open(root);
+            match index.index_semantic(root) {
+                Ok((embedded, skipped)) => format!("Semantic index updated: {} embedded, {} already up to date.", embedded, skipped),
+                Err(e) => format!("ERROR: {}", e),
+            }
+        }
         "skill" => tools::skill::execute_skill(params, default_root),
         "new" => tools::scaffold::execute_new(params, default_root),
         "apply" => tools::file::execute_apply(params, default_root),
