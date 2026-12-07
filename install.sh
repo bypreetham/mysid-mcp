@@ -180,6 +180,40 @@ else
   fi
 fi
 
+# 7. Claude Code settings: add BIN_DIR to PATH so Claude Code's non-interactive shell can run
+#    `mysid` by name (Claude Code doesn't source shell profiles).
+register_claude_code_path() {
+  file="$HOME/.claude/settings.json"
+  if ! command -v python3 >/dev/null 2>&1; then
+    say "  Claude Code PATH: add \"env\": {\"PATH\": \"$BIN_DIR:\$PATH\"} to $file manually."
+    return 0
+  fi
+  mkdir -p "$HOME/.claude"
+  python3 - "$file" "$BIN_DIR" <<'PY'
+import json, os, sys
+path, bin_dir = sys.argv[1], sys.argv[2]
+data = {}
+if os.path.exists(path) and os.path.getsize(path) > 0:
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+env = data.setdefault("env", {})
+old = env.get("PATH", "")
+# Only add if not already there
+if bin_dir not in old.split(os.pathsep):
+    system_path = os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")
+    # Ensure bin_dir is first; keep the rest of the existing PATH or use system PATH
+    base = old if old else system_path
+    parts = [p for p in base.split(os.pathsep) if p and p != bin_dir]
+    env["PATH"] = os.pathsep.join([bin_dir] + parts)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    print("  Added " + bin_dir + " to PATH in " + path + " (Claude Code env).")
+else:
+    print("  " + bin_dir + " already in Claude Code PATH.")
+PY
+}
+register_claude_code_path
+
 say ""
 say "mysid is installed. In a project folder: mysid set .   then   mysid help"
 say "NEXT: open a NEW terminal (and restart Claude Code / your editor): programs that were already running keep the old PATH and MCP list."
