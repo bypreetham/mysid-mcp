@@ -16,6 +16,8 @@
 //! for the few views that need it (the workspace map).
 
 pub mod dao;
+#[cfg(feature = "semantic")]
+pub mod embed;
 mod extract;
 pub mod model;
 mod resolve;
@@ -230,6 +232,19 @@ impl Index {
     /// Outlines (types and method signatures) of an indexed file, or of every indexed file under a directory.
     pub fn outlines(&self, target: &str) -> Result<Vec<Outline>> {
         SignatureDao::new(&self.db.conn).outlines(target.trim().replace('\\', "/").trim_matches('/'))
+    }
+
+    /// Builds or refreshes the semantic vector index for this workspace.
+    /// Returns `(embedded, skipped)` or an error message.
+    #[cfg(feature = "semantic")]
+    pub fn index_semantic(&self, root: &Path) -> std::result::Result<(usize, usize), String> {
+        embed::refresh_embeddings(&self.db.conn, root)
+    }
+
+    /// Semantic search: embed `query`, find the top-k most similar symbols.
+    #[cfg(feature = "semantic")]
+    pub fn semantic_query(&self, query: &str, k: usize) -> std::result::Result<Vec<embed::SemanticHit>, String> {
+        embed::semantic_query(&self.db.conn, query, k)
     }
 
     /// True when `prefix` names an indexed file or a directory containing indexed files.
