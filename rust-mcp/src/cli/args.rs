@@ -700,6 +700,19 @@ pub(crate) fn parse_cli_args(args: &[String]) -> (String, Value) {
         } else if !positionals.is_empty() {
             params.insert("path".to_string(), json!(positionals[0]));
         }
+    } else if matches!(verb.as_str(), "context" | "impact" | "find_similar" | "semantic_search") {
+        // mysid context "task description" [--paths src/foo] [--no_context]
+        // mysid impact  "SymbolName"        [--depth 5] [--limit 100]
+        // mysid find_similar "SymbolName"   [--k 8] [--paths ...]
+        // mysid semantic_search "query"     [--k 10] [--paths ...]
+        if !positionals.is_empty() {
+            params.insert("query".to_string(), json!(positionals.join(" ")));
+        }
+    } else if verb == "unused" {
+        // mysid unused [--paths src/foo] [--classes] [--limit 50]
+        // No required positional.
+    } else if verb == "index" {
+        // mysid index — no positionals needed.
     } else {
         if !positionals.is_empty() {
             params.insert("path".to_string(), json!(positionals[0]));
