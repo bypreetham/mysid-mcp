@@ -512,6 +512,58 @@ pub(crate) fn get_mcp_tools_list() -> Value {
             "name": "index",
             "description": "Build or refresh the semantic vector index for the current workspace. Called automatically by semantic_search, but can be run manually to pre-warm the index. Reports how many symbols were embedded.",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "context",
+            "description": "Smart code bundle for a task: given a natural-language description, automatically finds the most relevant functions/classes, reads their source, and returns everything in one compact bundle — replacing 5-10 read/search round-trips. With `--features semantic` uses embeddings; otherwise falls back to name search.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Natural-language task description, e.g. 'audio buffer management' or 'user login flow'" },
+                    "paths": { "type": "string", "description": "Optional comma-separated path prefix to scope results, e.g. 'src/auth'" },
+                    "no_context": { "type": "boolean", "description": "Skip 1-hop callees (seed symbols only); reduces output size" }
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": "impact",
+            "description": "Change impact analysis: given a symbol name, find every caller transitively — 'what breaks if I change X?' Returns callers grouped by call depth (direct callers at depth 1, their callers at depth 2, etc.).",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Symbol name to analyse, e.g. 'AudioEngine.write' or 'parseToken'" },
+                    "depth": { "type": "integer", "description": "Max hops to follow (default 5, max 10)" },
+                    "limit": { "type": "integer", "description": "Max callers to return (default 100)" },
+                    "paths": { "type": "string", "description": "Optional path scope" }
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": "find_similar",
+            "description": "Find code that does the same thing as a named symbol or a snippet. With `--features semantic` uses BGE-small embeddings for true semantic similarity; otherwise uses fuzzy name matching.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Symbol name (e.g. 'parseToken') or a short code snippet" },
+                    "k": { "type": "integer", "description": "Number of results (default 8, max 30)" },
+                    "paths": { "type": "string", "description": "Optional path scope" }
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": "unused",
+            "description": "Dead code finder: symbols that have a body but are never called by any other indexed symbol. Useful before refactoring. Note: symbols called only via reflection, tests, or framework entry points may appear; check entry_point hints.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "paths": { "type": "string", "description": "Optional path scope to restrict results" },
+                    "classes": { "type": "boolean", "description": "Also include class/struct symbols (excluded by default since they are instantiated, not 'called')" },
+                    "limit": { "type": "integer", "description": "Max symbols to return (default 50, max 500)" }
+                }
+            }
         }
     ])
 }

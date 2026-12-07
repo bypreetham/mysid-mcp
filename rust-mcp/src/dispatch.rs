@@ -17,6 +17,7 @@ pub(crate) const KNOWN_COMMANDS: &[&str] = &[
     "lint", "check", "symbols", "overview", "signatures", "build", "release", "aab", "install",
     "apply", "list", "commit", "history", "checkpoint", "diff", "restore", "skill", "new", "debug", "dev", "deps", "test", "status", "branch", "copy", "cp", "publish", "bootstrap", "doctor", "health", "clean", "tree", "init", "vcs", "git", "purge", "msvc", "cl", "emsdk", "wasm", "android", "convert", "devices", "wifi", "connect_wifi", "inspect_symbol", "set", "set_workspace", "setworkspace", "start", "stop",
     "get_workspace", "getworkspace", "help", "semantic_search", "index",
+    "context", "impact", "find_similar", "unused",
 ];
 
 pub(crate) fn dispatch_method(method: &str, params: &Value, default_root: Option<&str>, workspace_mgr: &Arc<Mutex<WorkspaceManager>>) -> String {
@@ -207,6 +208,10 @@ chosen from: {}
             tools::doctor::execute_doctor(&p, default_root)
         }
         "tree" => tools::scanner::orient::execute_tree(params, default_root),
+        "context" => tools::scanner::context::execute_context(params, default_root),
+        "impact" => tools::scanner::impact::execute_impact(params, default_root),
+        "find_similar" => tools::scanner::find_similar::execute_find_similar(params, default_root),
+        "unused" => tools::scanner::unused::execute_unused(params, default_root),
         #[cfg(feature = "semantic")]
         "semantic_search" => tools::scanner::semantic_search::execute_semantic_search(params, default_root),
         #[cfg(feature = "semantic")]

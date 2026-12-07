@@ -234,6 +234,11 @@ impl Index {
         SignatureDao::new(&self.db.conn).outlines(target.trim().replace('\\', "/").trim_matches('/'))
     }
 
+    /// Raw connection for tools that query the index directly (read-only use).
+    pub fn conn(&self) -> &rusqlite::Connection {
+        &self.db.conn
+    }
+
     /// Builds or refreshes the semantic vector index for this workspace.
     /// Returns `(embedded, skipped)` or an error message.
     #[cfg(feature = "semantic")]
