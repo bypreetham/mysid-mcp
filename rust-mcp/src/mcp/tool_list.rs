@@ -494,6 +494,24 @@ pub(crate) fn get_mcp_tools_list() -> Value {
             "name": "check",
             "description": "Fast type-check without building. In a TypeScript project (tsconfig.json) runs tsc (tsc -b for solution-style configs) and returns 'CHECK OK' or 'CHECK FAILED - N error(s)' with the errors only; other projects fall back to lint. Use it after edits, before a full build.",
             "inputSchema": { "type": "object", "properties": { "timeout": { "type": "integer", "description": "Seconds before tsc is killed (default 120)" } } }
+        },
+        {
+            "name": "semantic_search",
+            "description": "Natural-language code search using local BGE-small-en-v1.5 embeddings (~130 MB, downloaded once to ~/.local/share/mysid/models). Finds functions, classes and methods by meaning, not by name. First call per workspace builds the vector index (10–60 s on a large repo; incremental afterwards). Returns file, function name and line range ranked by similarity.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "query": { "type": "string", "description": "Natural-language description, e.g. 'user authentication logic' or 'database connection setup'" },
+                    "k": { "type": "integer", "description": "Number of results to return (default 10, max 50)" },
+                    "paths": { "type": "string", "description": "Optional comma-separated file or folder prefix to restrict results, e.g. 'src/auth,src/db'" }
+                },
+                "required": ["query"]
+            }
+        },
+        {
+            "name": "index",
+            "description": "Build or refresh the semantic vector index for the current workspace. Called automatically by semantic_search, but can be run manually to pre-warm the index. Reports how many symbols were embedded.",
+            "inputSchema": { "type": "object", "properties": {} }
         }
     ])
 }
