@@ -97,6 +97,7 @@ pub(crate) fn dispatch_method(method: &str, params: &Value, default_root: Option
                             ),
                             "message": format!("Workspace set to '{}'", resolved_path),
                             "known_workspaces": known,
+                            "source_root": tools::scanner::orient::source_root_of(Path::new(&resolved_path)),
                             "entries": entries
                         })
                         .to_string()
@@ -135,6 +136,9 @@ pub(crate) fn dispatch_method(method: &str, params: &Value, default_root: Option
                 json!([])
             };
 
+            let source_root = current.as_deref().map(|r| {
+                tools::scanner::orient::source_root_of(Path::new(r))
+            });
             let summary = match current.as_deref() {
                 Some(root) => tools::scanner::orient::workspace_map(Path::new(root), false),
                 None => String::new(),
@@ -153,6 +157,7 @@ chosen from: {}
                 "output": output,
                 "resolved_from": resolved_from,
                 "known_workspaces": known,
+                "source_root": source_root,
                 "entries": entries
             })
             .to_string()

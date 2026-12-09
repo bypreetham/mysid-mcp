@@ -471,7 +471,7 @@ pub(crate) fn get_mcp_tools_list() -> Value {
         },
         {
             "name": "get_workspace",
-            "description": "Retrieve the currently active workspace root path and all registered project aliases in the HashMap.",
+            "description": "Retrieve the currently active workspace root path, source_root (the main code folder relative to workspace, e.g. \"rust-mcp/src\" or \"src\"), and all registered project aliases. Use source_root to build short paths: {source_root}/tools/foo.rs instead of full absolute paths. Run this first in a new session.",
             "inputSchema": {
                 "type": "object",
                 "properties": {}
