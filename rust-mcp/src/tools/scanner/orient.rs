@@ -503,3 +503,35 @@ mod tests {
         let _ = fs::remove_dir_all(&root);
     }
 }
+
+/// Returns the source root folder relative to `root` (e.g. `"rust-mcp/src"` or `"."`).
+/// Used by `get_workspace` to expose a structured `source_root` field so LLMs can build
+/// short paths like `{source_root}/tools/foo.rs` instead of full absolute paths.
+pub fn source_root_of(root: &Path) -> String {
+    let (dirs, loose) = child_dirs(root, false);
+    let code_dirs: Vec<&(String, Counts)> = dirs.iter().filter(|(_, c)| c.code > 0).collect();
+    let source = code_dirs.first();
+    if source.map_or(true, |(_, c)| loose.code > c.code) && loose.code > 0 {
+        return ".".to_string();
+    }
+    if let Some((name, counts)) = source {
+        // Walk down a single dominant child until the tree fans out (same logic as workspace_map).
+        let mut cur = root.join(name);
+        let mut cur_counts = counts.clone();
+        for _ in 0..6 {
+            let (kids, loose_here) = child_dirs(&cur, false);
+            let kids: Vec<&(String, Counts)> = kids.iter().filter(|(_, c)| c.code > 0).collect();
+            let dominant = kids.first().filter(|(_, c)| {
+                kids.len() == 1 || c.code * 10 >= cur_counts.code.saturating_sub(loose_here.code) * 9
+            });
+            if let (Some((n, c)), true) = (dominant, loose_here.code == 0) {
+                cur = cur.join(n);
+                cur_counts = c.clone();
+                continue;
+            }
+            break;
+        }
+        return cur.strip_prefix(root).unwrap_or(&cur).to_string_lossy().replace('\\', "/");
+    }
+    ".".to_string()
+}
