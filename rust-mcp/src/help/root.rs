@@ -51,31 +51,51 @@ More: mysid skill base   (the full workflow guide)
     Some(format!("{}\n{}", get_root_help(), section))
 }
 
-/// What `mysid help` shows: the seven commands that cover most work. `mysid help all` has every command.
+/// What `mysid help` shows. Commands are split into three tiers that match `get_workspace`'s `quick_commands`.
 pub(crate) fn get_root_help() -> &'static str {
-    r#"mysid: code intelligence for LLM agents. Eleven commands cover most work:
+    r#"mysid: code intelligence for LLM agents.
 
-   1. mysid set .                      pick the project; prints its source root, language, entry and the folders to look at
-   2. mysid list <folder>              what is in a folder: sub-folders ranked by code, code files with line counts
-   3. mysid overview <file.ext>        classes, functions and signatures with line numbers (no code). START HERE, not with read: overview + graph together find the right code
-                                       without reading whole files. overview = what a file holds; graph <symbol> = who calls it and what it calls, so you can jump to the
-                                       related files and read only those functions
-   4. mysid read <file.ext>#L10-60     the code snippet (a SymbolName instead of a file works too). Only after overview/graph pointed at it; read the slice, not the whole file
-   5. mysid search "text" [--types kt,ts] [--regex] [--context 1] [--group] [--count] [--max N] [--offset N]
-                                       where is it? Shows 15 hits; if cut, the last line gives the --offset N for the next page (--max N shows more). --count = matches per file; --all also searches md/txt
-   6. mysid graph <symbol> [--depth N]   callers and callees; --depth N = N hops (max 5, default 1); a file name: what it calls and who calls it
-   7. change code, any of three:
-        mysid patch <file> --stdin [--show]   exact old text. ALWAYS give code via --stdin (old text, a line with only =======, new text) or --old-file a --new-file b: quotes, $ and backslashes then never matter. --show = also print the removed (-) and added (+) lines, so you need not re-read the file
-        mysid edit <file>#L10-20 "new text"   you know the line numbers (from read) [--insert-after | --insert-before | --delete | --expect "text"]
-        mysid replace "old" "new"             PROJECT-WIDE rename: edits EVERY file containing the text. Not for changing one file (use patch). [ALWAYS --dry-run first]
-   8. mysid patch_batch <file> --stdin [--show]   several replacements in ONE file, all or nothing: repeat <<<<<<< SEARCH / old text / ======= / new text / >>>>>>> REPLACE on stdin
-   9. mysid file new dir/sub-dir/file.ext --stdin   create a new file, content on stdin (folders are made). If the file exists it stops with "already exists": add --overwrite to replace it
-  10. mysid build                      build; errors only (the full log is .mysid/build.log)
-  11. mysid get_workspace              CONTINUING earlier work? Run this first: which project this folder uses, and why (then set . if it is the wrong one)
+START HERE
+  mysid get_workspace          returning to a project? run this first — returns source_root + quick_commands map
+  mysid set .                  pick the project; prints source root, language, entry and sub-folders to look at
 
-Flow: (continuing earlier work: get_workspace) set . -> list <folder> -> overview <file> -> read <file>#L10-60 -> search "text" -> graph <symbol> -> patch | edit | replace | patch_batch | file new -> build.
-Save tokens: pass 1 = overview (or search) to find the relevant function; pass 2 = graph <symbol> for its callers/callees; pass 3 = read only those slices. Read a whole file only when the slices are not enough.
-One command in detail: mysid help <command>.   The other commands: mysid help remaining.
+── QUICK (90 % of tasks) ────────────────────────────────────────────────────────────────────
+NAVIGATE
+  mysid list <folder>          sub-folders ranked by code, code files with line counts
+  mysid overview <file>        classes, functions, signatures with line numbers (no code)
+                               overview <folder> [--match word]  — outlines every file in folder
+  mysid read <file>#L10-60     the code slice (SymbolName works too; several slices in one call)
+  mysid tree [folder]          folder map with code-file counts  [--depth 1-4]
+  mysid symbols <file>         flat symbol list: [KIND] name line N  (cheaper than overview)
+  mysid search "text"          where is it?  [--types kt,rs] [--regex] [--max N] [--group] [--all]
+  mysid graph <symbol>         callers and callees  [--depth N]
+
+EDIT (always pass code via --stdin to avoid quoting issues)
+  mysid patch <file> --stdin   exact old text / ======= / new text
+  mysid patch_batch <file> --stdin   many hunks in one file, all-or-nothing
+  mysid replace "old" "new"    project-wide rename  [--dry-run first]
+
+INTEL
+  mysid context "query"        smart code bundle for a task (finds + reads relevant functions)
+  mysid impact <symbol>        what breaks if I change X? (transitive callers)
+  mysid find_similar <symbol>  find code doing the same thing
+  mysid unused                 dead code finder  [--paths src/]
+
+BUILD
+  mysid build                  build; errors only (full log: .mysid/build.log)
+  mysid build --release        release profile
+  mysid check                  fast type-check only
+  mysid test                   run tests; failures only
+
+── FILE OPS  (mysid file help for all options) ──────────────────────────────────────────────
+  file new/write/append/mkdir/mv/cp/rm   •   deps   •   doctor   •   health   •   convert
+
+── OTHER  (mysid help remaining for all options) ────────────────────────────────────────────
+  dev   •   exec   •   install   •   vcs commit/status/diff/history/checkpoint/restore
+  skill   •   start   •   clean   •   msvc   •   emsdk
+
+Flow: get_workspace → set . → list → overview → read#L → search → graph → patch/patch_batch → build
+Token tip: overview → graph → read slices only. Never read a whole file when a slice will do.
 "#
 }
 

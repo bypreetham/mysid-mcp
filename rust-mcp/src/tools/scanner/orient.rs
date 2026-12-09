@@ -537,8 +537,11 @@ pub fn source_root_of(root: &Path) -> String {
 }
 
 /// Returns a categorized quick-command map based on detected stack.
-/// Included in `get_workspace` / `set_workspace` JSON so LLMs never need to
-/// remember command names — they read them from the first mandatory call.
+/// Format:
+///   quick     — the commands used in 90% of tasks, shown in full
+///   file_ops  — one-line reminder for file/project operations
+///   other     — one-line reminder for everything else
+///   stack     — adapter-specific commands for the detected stack
 pub fn quick_commands(root: &Path) -> serde_json::Value {
     use serde_json::json;
 
@@ -548,43 +551,38 @@ pub fn quick_commands(root: &Path) -> serde_json::Value {
     let exts = source.map(|(_, c)| &c.exts).unwrap_or(&loose.exts);
     let stack = stack_label(root, exts);
 
-    // ── universal categories ──────────────────────────────────────────────
-    let navigate = json!([
-        "read File#L10-50",
-        "overview folder/",
-        "search \"query\" [--regex] [--types kt,rs] [--max 50]",
-        "symbols File",
-        "graph SymbolName [--depth 2]",
-        "tree [folder] [--depth 3]"
-    ]);
+    // ── quick: the commands covering 90% of tasks ─────────────────────────
+    let quick = json!({
+        "navigate": [
+            "read File#L10-50  (or SymbolName)",
+            "overview File  (or folder/ for all files)",
+            "tree [folder] [--depth 3]",
+            "symbols File  (flat list, cheaper than overview)",
+            "search \"query\" [--regex] [--types kt,rs] [--max 50]",
+            "graph SymbolName [--depth 2]",
+            "list folder/"
+        ],
+        "edit": [
+            "patch File --stdin   (old ======= new, exact)",
+            "patch_batch File --stdin   (many hunks, all-or-nothing)",
+            "replace \"old\" \"new\" --dry-run   (project-wide)"
+        ],
+        "intel": [
+            "context \"natural-language query\"   (smart code bundle)",
+            "impact SymbolName   (what breaks if I change X?)",
+            "find_similar SymbolName",
+            "unused [--paths src/]"
+        ],
+        "build": ["build", "build --release", "check", "test"]
+    });
 
-    let edit = json!([
-        "patch File --stdin   (old text / ======= / new text)",
-        "patch_batch File --stdin   (multiple hunks, all-or-nothing)",
-        "replace \"old\" \"new\"   (project-wide rename — dry-run first)",
-        "file new path/file.ext   (create; content on stdin)",
-        "file write path/file.ext   (overwrite; content on stdin)"
-    ]);
+    // ── file_ops: one-line hint (full detail: mysid file help) ───────────
+    let file_ops = "file new/write/append/mkdir/mv/cp/rm  •  deps  •  doctor  •  health  •  convert  →  mysid file help";
 
-    let vcs = json!([
-        "vcs status",
-        "vcs diff",
-        "vcs commit \"message\"",
-        "vcs history [--limit 20]",
-        "vcs checkpoint   (stash snapshot before risky change)",
-        "vcs restore   (undo to last checkpoint)"
-    ]);
+    // ── other: one-line hint (full detail: mysid help remaining) ─────────
+    let other = "dev  •  exec  •  install  •  vcs commit/status/diff/history/checkpoint  •  skill  •  start  •  clean  →  mysid help remaining";
 
-    let intel = json!([
-        "context \"natural-language task description\"   (smart code bundle)",
-        "impact SymbolName   (what breaks if I change X?)",
-        "find_similar SymbolName   (find code doing the same thing)",
-        "unused [--paths src/]   (dead code finder)"
-    ]);
-
-    let build_common = json!(["build", "build --release", "check", "test"]);
-
-    // ── stack-specific extras ─────────────────────────────────────────────
+    // ── stack: adapter-specific ───────────────────────────────────────────
     let stack_commands: serde_json::Value = if stack.contains("Android") || stack.contains("Gradle") {
         json!({
             "label": stack,
@@ -595,43 +593,26 @@ pub fn quick_commands(root: &Path) -> serde_json::Value {
                 "android install   (push APK to connected device)",
                 "android wifi   (connect device over ADB/wifi)",
                 "build   (Gradle assemble)",
-                "build --release   (release AAB)",
-                "check   (Kotlin type-check only)"
+                "build --release   (release AAB)"
             ]
         })
     } else if stack.contains("Flutter") || stack.contains("Dart") {
         json!({
             "label": stack,
-            "commands": [
-                "build   (flutter build)",
-                "dev   (flutter run)",
-                "test",
-                "check"
-            ]
+            "commands": ["build", "dev   (flutter run)", "test", "check"]
         })
     } else if stack.contains("React") || stack.contains("Next") || stack.contains("Vue") || stack.contains("Angular") || stack.contains("Svelte") {
         json!({
             "label": stack,
             "commands": [
                 "dev   (start dev server in background)",
-                "build",
-                "check   (tsc type-check)",
-                "test",
+                "build", "check   (tsc type-check)", "test",
                 "deps   (find imports missing from package.json)",
-                "clean   (delete node_modules for fresh install)"
+                "clean   (delete node_modules)"
             ]
         })
     } else if stack.contains("TypeScript") || stack.contains("JavaScript") {
-        json!({
-            "label": stack,
-            "commands": [
-                "dev",
-                "build",
-                "check",
-                "test",
-                "deps"
-            ]
-        })
+        json!({ "label": stack, "commands": ["dev", "build", "check", "test", "deps"] })
     } else if stack.contains("Rust") {
         json!({
             "label": stack,
@@ -645,46 +626,23 @@ pub fn quick_commands(root: &Path) -> serde_json::Value {
     } else if stack.contains("Python") {
         json!({
             "label": stack,
-            "commands": [
-                "build",
-                "test",
-                "exec \"python -m pytest -x\"",
-                "exec \"pip install -r requirements.txt\""
-            ]
+            "commands": ["build", "test", "exec \"python -m pytest -x\"", "exec \"pip install -r requirements.txt\""]
         })
     } else if stack.contains("Go") {
         json!({
             "label": stack,
-            "commands": [
-                "build",
-                "check",
-                "test",
-                "exec \"go run .\"",
-                "exec \"go mod tidy\""
-            ]
+            "commands": ["build", "check", "test", "exec \"go run .\"", "exec \"go mod tidy\""]
         })
     } else if stack.contains("Swift") {
-        json!({
-            "label": stack,
-            "commands": [
-                "build",
-                "check",
-                "test"
-            ]
-        })
+        json!({ "label": stack, "commands": ["build", "check", "test"] })
     } else {
-        json!({
-            "label": stack,
-            "commands": ["build", "check", "test", "exec \"<shell command>\""]
-        })
+        json!({ "label": stack, "commands": ["build", "check", "test", "exec \"<shell command>\""] })
     };
 
     json!({
-        "navigate":  navigate,
-        "edit":      edit,
-        "build":     build_common,
-        "vcs":       vcs,
-        "intel":     intel,
+        "quick":     quick,
+        "file_ops":  file_ops,
+        "other":     other,
         "stack":     stack_commands
     })
 }
