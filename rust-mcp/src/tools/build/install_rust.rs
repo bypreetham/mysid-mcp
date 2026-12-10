@@ -79,29 +79,53 @@ pub fn execute(root: &Path, _params: &Value) -> String {
         return "NOT INSTALLED: cannot tell where to install (LOCALAPPDATA / HOME not set).".to_string();
     };
 
-    let started = Instant::now();
-    let out = Command::new(build_rust::find_cargo())
-        .args(["build", "--release", "--message-format=short"])
-        .current_dir(root)
-        .output();
-    let out = match out {
-        Ok(o) => o,
-        Err(e) => return format!("NOT INSTALLED: cannot run cargo: {}", e),
-    };
-    let ok = out.status.success();
-    let summary = build_rust::summarize(
-        &String::from_utf8_lossy(&out.stdout),
-        &String::from_utf8_lossy(&out.stderr),
-        ok,
-        started.elapsed(),
-        false,
-    );
-    if !ok {
-        return format!("NOT INSTALLED: the build failed.\n{}", summary);
-    }
-
     let exe = if cfg!(windows) { format!("{}.exe", name) } else { name.clone() };
     let built = root.join("target").join("release").join(&exe);
+
+    // Skip rebuild if the release binary is newer than Cargo.toml and src/
+    let needs_build = || -> bool {
+        let built_mtime = fs::metadata(&built).and_then(|m| m.modified()).ok();
+        let Some(built_t) = built_mtime else { return true };
+        let src = root.join("src");
+        let stale = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).map_or(false, |t| t > built_t);
+        if stale(&root.join("Cargo.toml")) { return true; }
+        if src.exists() {
+            let mut stack = vec![src];
+            while let Some(dir) = stack.pop() {
+                if let Ok(rd) = fs::read_dir(&dir) {
+                    for e in rd.flatten() {
+                        let p = e.path();
+                        if p.is_dir() { stack.push(p); }
+                        else if stale(&p) { return true; }
+                    }
+                }
+            }
+        }
+        false
+    };
+
+    let started = Instant::now();
+    if needs_build() {
+        let out = Command::new(build_rust::find_cargo())
+            .args(["build", "--release", "--message-format=short"])
+            .current_dir(root)
+            .output();
+        let out = match out {
+            Ok(o) => o,
+            Err(e) => return format!("NOT INSTALLED: cannot run cargo: {}", e),
+        };
+        let ok = out.status.success();
+        let summary = build_rust::summarize(
+            &String::from_utf8_lossy(&out.stdout),
+            &String::from_utf8_lossy(&out.stderr),
+            ok,
+            started.elapsed(),
+            false,
+        );
+        if !ok {
+            return format!("NOT INSTALLED: the build failed.\n{}", summary);
+        }
+    }
     if !built.exists() {
         return format!("NOT INSTALLED: {} was not produced (is this a library crate?).", built.display());
     }
@@ -125,11 +149,16 @@ pub fn execute(root: &Path, _params: &Value) -> String {
         }
     }
     let size = fs::metadata(&dest).map(|m| m.len()).unwrap_or(0);
+    let build_note = if started.elapsed().as_secs_f64() < 1.0 {
+        "already built".to_string()
+    } else {
+        format!("build {:.1}s", started.elapsed().as_secs_f64())
+    };
     format!(
-        "INSTALLED {} ({} KB, build {:.1}s)\n  {}{}\nA running copy keeps the old version until it restarts (MCP clients: reload the server).",
+        "INSTALLED {} ({} KB, {})\n  {}{}\nA running copy keeps the old version until it restarts (MCP clients: reload the server).",
         exe,
         size / 1024,
-        started.elapsed().as_secs_f64(),
+        build_note,
         dest.display(),
         also
     )
