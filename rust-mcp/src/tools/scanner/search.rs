@@ -65,6 +65,16 @@ struct FileHits {
 }
 
 pub fn execute_search(params: &Value, default_root: Option<&str>) -> String {
+    // Semantic mode: triggered by semantic=true or k param (top-k natural-language search)
+    #[cfg(feature = "semantic")]
+    {
+        let want_semantic = params.get("semantic").and_then(|v| v.as_bool()).unwrap_or(false)
+            || params.get("k").is_some();
+        if want_semantic {
+            return super::semantic_search::execute_semantic_search(params, default_root);
+        }
+    }
+
     let project_path = match resolve_root(params, "project_path", default_root) {
         Ok(p) => p,
         Err(e) => return e,

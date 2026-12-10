@@ -54,23 +54,23 @@ pub(crate) fn get_mcp_tools_list() -> Value {
         },
         {
             "name": "search",
-            "description": "High-speed multi-threaded regex/string search respecting .gitignore. Results list short file names (Foo.kt:12); pass those names straight to read/patch. md, txt and rst files are left out unless all=true or types includes them; a no-match answer says so. grep-style \\| is alternation; a very long line is shown as a window around the match.",
+            "description": "Search the codebase. Two modes — auto-detected:\n• Text/regex (default): fast multi-threaded grep respecting .gitignore. Results list short file names (Foo.kt:12) — pass to read/patch. grep-style \\| alternation; auto-detects regex.\n• Semantic (k= or semantic=true): natural-language search using local BGE-small embeddings — finds functions by meaning, not by name. Returns ranked symbol locations. First call builds the index automatically.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "Search pattern or regex" },
-                    "paths": { "type": "string", "description": "Optional file or folder (or comma-separated list) to scope the search to, instead of the whole workspace, e.g. 'src/foo.kt' or 'src/ui,src/data'" },
-                    "types": { "type": "string", "description": "Optional comma-separated file extensions (e.g. 'kt,cpp,rs')" },
-                    "max_results": { "type": "integer", "description": "Maximum match entries to return (default 15, up to 500)" },
-                    "offset": { "type": "integer", "description": "Skip the first n matches (next page)" },
-                    "count": { "type": "boolean", "description": "Per-file summary: matching lines per file, most first, no hit text" },
-                    "context": { "type": "integer", "description": "Context lines around each match (default: 1)" },
-                    "per_file": { "type": "integer", "description": "Cap matches shown per file (0 = no limit); extra ones are reported as '+n more'" },
-                    "group": { "type": "boolean", "description": "File name once, then 'line: text' under it (fewer tokens)" },
-                    "all": { "type": "boolean", "description": "Also search md, txt and rst files" },
-                    "vendor": { "type": "boolean", "description": "Also search external/, third_party/, vendor/ (copied libraries: left out by default)" },
-                    "case_sensitive": { "type": "boolean", "description": "Case-sensitive search (default: false)" },
-                    "is_regex": { "type": "boolean", "description": "Treat query as a regular expression (auto-detected otherwise)" }
+                    "query": { "type": "string", "description": "Search text, regex pattern, or natural-language description (semantic mode)" },
+                    "k": { "type": "integer", "description": "Semantic mode: top-k results to return (1-50, default 10). Passing k triggers semantic search." },
+                    "semantic": { "type": "boolean", "description": "Force semantic (natural-language) search even without k" },
+                    "paths": { "type": "string", "description": "Scope to file or folder (comma-separated), e.g. 'src/ui,src/data'" },
+                    "types": { "type": "string", "description": "Comma-separated file extensions (e.g. 'kt,cpp,rs')" },
+                    "max_results": { "type": "integer", "description": "Text mode: max matches (default 15, up to 500)" },
+                    "offset": { "type": "integer", "description": "Text mode: skip first n matches (next page)" },
+                    "count": { "type": "boolean", "description": "Text mode: matching lines per file, no hit text" },
+                    "context": { "type": "integer", "description": "Text mode: context lines around each match (default 1)" },
+                    "group": { "type": "boolean", "description": "Text mode: file name once, then matches under it" },
+                    "all": { "type": "boolean", "description": "Text mode: also search md, txt and rst files" },
+                    "case_sensitive": { "type": "boolean", "description": "Text mode: case-sensitive (default false)" },
+                    "is_regex": { "type": "boolean", "description": "Text mode: treat query as regex (auto-detected otherwise)" }
                 },
                 "required": ["query"]
             }
@@ -462,24 +462,6 @@ pub(crate) fn get_mcp_tools_list() -> Value {
             "inputSchema": { "type": "object", "properties": { "timeout": { "type": "integer", "description": "Seconds before tsc is killed (default 120)" } } }
         },
         {
-            "name": "semantic_search",
-            "description": "Natural-language code search using local BGE-small-en-v1.5 embeddings (~130 MB, downloaded once to ~/.local/share/mysid/models). Finds functions, classes and methods by meaning, not by name. First call per workspace builds the vector index (10–60 s on a large repo; incremental afterwards). Returns file, function name and line range ranked by similarity.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "query": { "type": "string", "description": "Natural-language description, e.g. 'user authentication logic' or 'database connection setup'" },
-                    "k": { "type": "integer", "description": "Number of results to return (default 10, max 50)" },
-                    "paths": { "type": "string", "description": "Optional comma-separated file or folder prefix to restrict results, e.g. 'src/auth,src/db'" }
-                },
-                "required": ["query"]
-            }
-        },
-        {
-            "name": "index",
-            "description": "Build or refresh the semantic vector index for the current workspace. Called automatically by semantic_search, but can be run manually to pre-warm the index. Reports how many symbols were embedded.",
-            "inputSchema": { "type": "object", "properties": {} }
-        },
-        {
             "name": "context",
             "description": "Smart code bundle for a task: given a natural-language description, automatically finds the most relevant functions/classes, reads their source, and returns everything in one compact bundle — replacing 5-10 read/search round-trips. With `--features semantic` uses embeddings; otherwise falls back to name search.",
             "inputSchema": {
@@ -531,5 +513,47 @@ pub(crate) fn get_mcp_tools_list() -> Value {
                 }
             }
         }
+    ])
+}
+
+/// Compact tool registry for embedding in get_workspace / set_workspace responses.
+/// Each entry: { name, hint } — one line per tool so an LLM can pick the right one without
+/// loading all schemas. Schemas are available via the MCP tools/list call.
+pub(crate) fn get_tool_registry() -> Value {
+    json!([
+        { "name": "read",         "hint": "file/symbol source; File#L10-50 for a slice" },
+        { "name": "overview",     "hint": "signatures + line numbers for a file or folder" },
+        { "name": "tree",         "hint": "folder map with code-file counts" },
+        { "name": "symbols",      "hint": "flat [KIND name lineN] list for one file" },
+        { "name": "graph",        "hint": "callers/callees of a symbol or file" },
+        { "name": "search",       "hint": "text/regex search; k=N for semantic top-k" },
+        { "name": "context",      "hint": "smart bundle: NL query → relevant code in one call" },
+        { "name": "impact",       "hint": "what breaks if Symbol changes? (transitive callers)" },
+        { "name": "find_similar", "hint": "code that does the same thing as Symbol" },
+        { "name": "unused",       "hint": "symbols with no callers (dead code)" },
+        { "name": "patch",        "hint": "edit file: file+old+new | patches=[..] | SEARCH/REPLACE blocks | File#L10-20+text" },
+        { "name": "write",        "hint": "create a file (refuses to overwrite without overwrite=true)" },
+        { "name": "append",       "hint": "add text to end of file" },
+        { "name": "replace",      "hint": "project-wide find-and-replace" },
+        { "name": "build",        "hint": "build the project; action=status|stop|install" },
+        { "name": "check",        "hint": "fast type-check, errors only" },
+        { "name": "test",         "hint": "run tests; query= filters by test name" },
+        { "name": "diff",         "hint": "what changed since a checkpoint or HEAD" },
+        { "name": "commit",       "hint": "git commit with message (creates repo if needed)" },
+        { "name": "status",       "hint": "branch + changed files" },
+        { "name": "checkpoint",   "hint": "snapshot working tree (before a batch of edits)" },
+        { "name": "restore",      "hint": "roll back to a checkpoint (preview without yes=true)" },
+        { "name": "history",      "hint": "last N commits, one compact line each" },
+        { "name": "publish",      "hint": "first push to a remote (preview; yes=true pushes)" },
+        { "name": "exec",         "hint": "run a shell command in the workspace" },
+        { "name": "dev",          "hint": "start dev server in background; query=log|status|stop" },
+        { "name": "list",         "hint": "entries of a folder (D/F with counts)" },
+        { "name": "file",         "hint": "file ops: new|rename|delete|list" },
+        { "name": "deps",         "hint": "packages imported but missing from package.json" },
+        { "name": "doctor",       "hint": "sub=compare|health|clean" },
+        { "name": "convert",      "hint": "React+TS+Tailwind → Flutter" },
+        { "name": "skill",        "hint": "workflow guides (base|android|react); install writes them" },
+        { "name": "set_workspace","hint": "pin project path for this session" },
+        { "name": "get_workspace","hint": "current workspace + source_root + quick_commands + tools" }
     ])
 }
