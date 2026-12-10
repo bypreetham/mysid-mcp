@@ -17,11 +17,11 @@ mod write;
 
 pub use append::execute_append;
 pub use apply::execute_apply;
-pub use patch::{execute_patch, execute_patch_batch};
+pub use patch::execute_patch;
 pub use replace::execute_replace;
 pub use cp::execute_copy;
 pub use delete::execute_delete;
-pub use edit::execute_edit;
+
 pub use list::execute_list_dir;
 pub use mkdir::execute_mkdir;
 pub use new::execute_create_file;
