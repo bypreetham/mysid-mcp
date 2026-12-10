@@ -92,27 +92,13 @@ pub(crate) fn get_mcp_tools_list() -> Value {
         },
         {
             "name": "patch",
-            "description": "Surgical search-and-replace patching in a single target file.",
+            "description": "Edit files by text search-and-replace. Three modes in one call — auto-detected from params:\n• Single replacement: file + old + new (most common)\n• Multi-file array: patches=[{file,old,new},...] applied in order, stops at first failure\n• SEARCH/REPLACE blocks: file + text containing '<<<<<<< SEARCH / ======= / >>>>>>> REPLACE' blocks, all-or-none\n• Line edit: path as 'File#L10-20' (or start/end) + text — replaces, inserts before/after, or deletes lines\nAll modes keep CRLF, refuse ambiguous matches (add context or use replace_all), and show=true prints the diff.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "file": { "type": "string", "description": "File name only, e.g. Foo.kt (no directories needed; add a folder only if two files share the name)" },
-                    "old": { "type": "string", "description": "Exact original code chunk to replace" },
-                    "new": { "type": "string", "description": "New replacement code chunk" },
-                    "show": { "type": "boolean", "description": "Also return the removed (-) and added (+) lines, so the file need not be read again" }
-                },
-                "required": ["file", "old", "new"]
-            }
-        },
-        {
-            "name": "patch_batch",
-            "description": "Several replacements in one call. For ONE file: path + text, where text holds SEARCH/REPLACE snippets ('<<<<<<< SEARCH', the exact old text, '=======', the new text, '>>>>>>> REPLACE', repeated); all applied or none, show=true lists what changed. For several files: patches (applied in order; stops at the first failure, earlier ones stay).",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": "The one file the snippets in text are for" },
-                    "text": { "type": "string", "description": "SEARCH/REPLACE snippets for that file" },
-                    "show": { "type": "boolean", "description": "Return the removed (-) and added (+) lines" },
+                    "file": { "type": "string", "description": "File name (e.g. Foo.kt). For line edits use path with #L range." },
+                    "old": { "type": "string", "description": "Exact text to find and replace (single-replacement mode)" },
+                    "new": { "type": "string", "description": "Replacement text" },
                     "patches": {
                         "type": "array",
                         "items": {
@@ -124,8 +110,19 @@ pub(crate) fn get_mcp_tools_list() -> Value {
                             },
                             "required": ["file", "old", "new"]
                         },
-                        "description": "List of patch operations across files, applied in order"
-                    }
+                        "description": "Multi-file mode: list of {file, old, new} operations"
+                    },
+                    "path": { "type": "string", "description": "File for SEARCH/REPLACE block mode (or line edit: Foo.kt#L10-20)" },
+                    "text": { "type": "string", "description": "SEARCH/REPLACE block text, or new line content for line edits" },
+                    "start": { "type": "integer", "description": "Line edit: first line" },
+                    "end": { "type": "integer", "description": "Line edit: last line (default: start)" },
+                    "insert_after": { "type": "boolean", "description": "Line edit: insert text after the named line" },
+                    "insert_before": { "type": "boolean", "description": "Line edit: insert text before the named line" },
+                    "delete": { "type": "boolean", "description": "Line edit: delete the named lines" },
+                    "expect": { "type": "string", "description": "Line edit: refuse unless the first named line contains this text" },
+                    "replace_all": { "type": "boolean", "description": "Replace every match, not just the first" },
+                    "dry_run": { "type": "boolean", "description": "Preview changes, write nothing" },
+                    "show": { "type": "boolean", "description": "Return the removed (-) and added (+) lines after applying" }
                 }
             }
         },
@@ -227,22 +224,6 @@ pub(crate) fn get_mcp_tools_list() -> Value {
             }
         },
         {
-            "name": "edit",
-            "description": "Edit a file by line numbers (the ones read shows): replace lines first-last with new text, insert after/before a line, or delete lines. Give path as Foo.kt#L10-20 (or path plus start/end). expect= refuses unless the first line named contains that text, so numbers that moved cannot damage the file. Keeps CRLF; answers with the removed and added lines.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "path": { "type": "string", "description": "File, optionally with the range: Foo.kt#L10-20 or Foo.kt#L10" },
-                    "start": { "type": "integer", "description": "First line (when the path has no #L range)" },
-                    "end": { "type": "integer", "description": "Last line (default: start)" },
-                    "text": { "type": "string", "description": "The new text (not needed for delete)" },
-                    "mode": { "type": "string", "enum": ["replace", "insert_after", "insert_before", "delete"], "description": "default replace" },
-                    "expect": { "type": "string", "description": "Text the first named line must contain, else nothing changes" }
-                },
-                "required": ["path"]
-            }
-        },
-        {
             "name": "append",
             "description": "Add text to the end of an existing file (found by file name), on its own line, keeping the file's line endings. create=true makes the file if it is missing.",
             "inputSchema": {
@@ -253,21 +234,6 @@ pub(crate) fn get_mcp_tools_list() -> Value {
                     "create": { "type": "boolean", "description": "Create the file when it does not exist" }
                 },
                 "required": ["path", "text"]
-            }
-        },
-        {
-            "name": "apply",
-            "description": "Apply several edits in one call from SEARCH/REPLACE blocks (file name on the line before '<<<<<<< SEARCH', then the exact text, '=======', the replacement, '>>>>>>> REPLACE'). Same safe matching as patch (refuses on 0 or 2+ matches, keeps CRLF), many blocks and files per call, all applied or none (a failure prints 'NOT APPLIED' and names the block). An empty SEARCH on a missing file creates it. Preferred for multi-line code, quotes, $ and backslashes.",
-            "inputSchema": {
-                "type": "object",
-                "properties": {
-                    "text": { "type": "string", "description": "The blocks" },
-                    "dry_run": { "type": "boolean", "description": "Preview, write nothing" },
-                    "show": { "type": "boolean", "description": "After applying, list the removed (-) and added (+) lines of each block" },
-                    "replace_all": { "type": "boolean", "description": "Let a block match several places" },
-                    "to": { "type": "string", "description": "File for blocks that have no file name line" }
-                },
-                "required": ["text"]
             }
         },
         {
