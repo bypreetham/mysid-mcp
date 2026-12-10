@@ -208,6 +208,29 @@ pub(crate) fn list_lines(lines: &[usize]) -> String {
 }
 
 pub fn execute_patch(params: &Value, default_root: Option<&str>) -> String {
+    // Multi-file array mode: { "patches": [...] }
+    if params.get("patches").and_then(|v| v.as_array()).is_some() {
+        return execute_patch_batch(params, default_root);
+    }
+    // SEARCH/REPLACE block text (no explicit old/new keys): delegate to apply
+    let has_old = ["old_string", "old", "search", "find", "target", "from"]
+        .iter()
+        .any(|k| params.get(k).is_some());
+    if !has_old {
+        if let Some(text_val) = params.get("text").or_else(|| params.get("edits")) {
+            if text_val.as_str().map_or(false, |t| t.contains("<<<<<<< SEARCH")) {
+                return super::apply::execute_apply(params, default_root);
+            }
+        }
+        // Line-number based edit: path contains '#' or start/lines param present
+        if params.get("path").and_then(|v| v.as_str()).map_or(false, |p| p.contains('#'))
+            || params.get("start").is_some()
+            || params.get("lines").is_some()
+        {
+            return super::edit::execute_edit(params, default_root);
+        }
+    }
+
     let workspace_root = match resolve_root(params, "workspace_root", default_root) {
         Ok(p) => p,
         Err(e) => return e,
@@ -220,7 +243,7 @@ pub fn execute_patch(params: &Value, default_root: Option<&str>) -> String {
         Some(p) => p.to_string(),
         None => return fail("Missing file path. Use 'path', 'file', or 'filepath' key."),
     };
-    let old_string = match get_param(params, &["old_string", "search", "find", "target", "from"]) {
+    let old_string = match get_param(params, &["old_string", "old", "search", "find", "target", "from"]) {
         Some(s) => s,
         None => return fail("Missing `old_string` (or search/find/target/from) parameter."),
     };
