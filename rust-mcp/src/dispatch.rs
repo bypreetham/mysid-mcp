@@ -74,6 +74,21 @@ pub(crate) fn dispatch_method(method: &str, params: &Value, default_root: Option
                         // Per-project scratch dir for logs (build.log); best effort.
                         let _ = tools::build::log::ensure_dir(Path::new(&resolved_path));
 
+                        // Kick off background symbol + semantic indexing so it's ready by the
+                        // time the LLM asks its first question. Fire-and-forget; never blocks.
+                        {
+                            let rp = resolved_path.clone();
+                            std::thread::spawn(move || {
+                                let root = Path::new(&rp);
+                                let idx = crate::index::Index::open(root);
+                                // Symbol index (fast, always runs)
+                                let _ = idx.refresh(root);
+                                // Semantic index (only compiled with --features semantic)
+                                #[cfg(feature = "semantic")]
+                                { let _ = idx.index_semantic(root); }
+                            });
+                        }
+
                         // Automatically list root directory entries (L1 depth) to save LLM roundtrips
                         let list_params = json!({
                             "workspace_root": &resolved_path,
