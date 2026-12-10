@@ -13,14 +13,17 @@ regex-syntax = "0.8"
 png = "0.17"
 ignore = "0.4"
 rusqlite = { version = "0.40.2", features = ["bundled"] }
-fastembed = { version = "7.8.0", default-features = false, features = ["hf-hub", "onnx", "hf-hub-rustls-tls", "onig"], optional = true }
-# Force ort-sys to download prebuilt ONNX Runtime with rustls (no OpenSSL needed).
-# Without download-binaries, CI fails: "undefined reference to OrtGetApiBase".
-ort-sys = { version = "2.0.0-rc.15", features = ["download-binaries", "tls-rustls"], optional = true }
+
+# semantic feature: pure-Rust ONNX (tract) + tokenizers + ureq for model download.
+# No C++ ONNX Runtime, no glibc version requirement, works on musl.
+tract-onnx    = { version = "0.23", optional = true }
+tokenizers    = { version = "0.21", default-features = false, features = ["onig"], optional = true }
+ureq          = { version = "3",    default-features = false, features = ["rustls"], optional = true }
+
 # Proof of concept (not in the release build): real syntax trees. cargo build --features treesitter
 tree-sitter = { version = "0.27", optional = true }
 tree-sitter-kotlin-ng = { version = "1.1", optional = true }
 
 [features]
 treesitter = ["dep:tree-sitter", "dep:tree-sitter-kotlin-ng"]
-semantic = ["dep:fastembed", "dep:ort-sys"]
+semantic   = ["dep:tract-onnx", "dep:tokenizers", "dep:ureq"]
