@@ -114,6 +114,7 @@ pub(crate) fn dispatch_method(method: &str, params: &Value, default_root: Option
                             "known_workspaces": known,
                             "source_root": tools::scanner::orient::source_root_of(Path::new(&resolved_path)),
                             "quick_commands": tools::scanner::orient::quick_commands(Path::new(&resolved_path)),
+                            "tools": crate::mcp::tool_list::get_tool_registry(),
                             "entries": entries
                         })
                         .to_string()
@@ -178,6 +179,7 @@ chosen from: {}
                 "known_workspaces": known,
                 "source_root": source_root,
                 "quick_commands": quick_commands,
+                "tools": crate::mcp::tool_list::get_tool_registry(),
                 "entries": entries
             })
             .to_string()
@@ -185,7 +187,7 @@ chosen from: {}
 
         // ── File / project tools ──────────────────────────────────────────────
         "help" => get_root_help().to_string(),
-        "search" => shorten_paths(tools::scanner::search::execute_search(params, default_root), params, default_root),
+        "search" | "semantic_search" => shorten_paths(tools::scanner::search::execute_search(params, default_root), params, default_root),
         "read" | "peek" => shorten_paths(tools::scanner::read::execute_read(params, default_root), params, default_root),
         "graph" => shorten_paths(tools::graph::execute_graph(params, default_root), params, default_root),
         "patch" | "patch_batch" => tools::file::execute_patch(params, default_root),
@@ -236,8 +238,6 @@ chosen from: {}
         "impact" => tools::scanner::impact::execute_impact(params, default_root),
         "find_similar" => tools::scanner::find_similar::execute_find_similar(params, default_root),
         "unused" => tools::scanner::unused::execute_unused(params, default_root),
-        #[cfg(feature = "semantic")]
-        "semantic_search" => tools::scanner::semantic_search::execute_semantic_search(params, default_root),
         #[cfg(feature = "semantic")]
         "index" => {
             let root_str = match crate::tools::workspace::resolve_root(params, "project_path", default_root) {
