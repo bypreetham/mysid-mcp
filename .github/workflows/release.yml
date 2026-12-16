@@ -99,7 +99,7 @@ jobs:
       - name: Compile mysid Release Binary
         run: |
           cd rust-mcp
-          FEATURES=${{ matrix.no_semantic && '' || '--features semantic' }}
+          FEATURES="${{ matrix.no_semantic && '' || '--features semantic' }}"
           cargo build --release $FEATURES --target ${{ matrix.target }}
         shell: bash
 
