@@ -56,46 +56,38 @@ pub(crate) fn get_root_help() -> &'static str {
     r#"mysid: code intelligence for LLM agents.
 
 START HERE
-  mysid get_workspace          returning to a project? run this first — returns source_root + quick_commands map
+  mysid get_workspace          returning to a project? run this first — returns workspace + source_root (--verbose adds quick_commands)
   mysid set .                  pick the project; prints source root, language, entry and sub-folders to look at
 
-── QUICK (90 % of tasks) ────────────────────────────────────────────────────────────────────
-NAVIGATE
-  mysid list <folder>          sub-folders ranked by code, code files with line counts
-  mysid overview <file>        classes, functions, signatures with line numbers (no code)
-                               overview <folder> [--match word]  — outlines every file in folder
-  mysid read <file>#L10-60     the code slice (SymbolName works too; several slices in one call)
-  mysid tree [folder]          folder map with code-file counts  [--depth 1-4]
-  mysid symbols <file>         flat symbol list: [KIND] name line N  (cheaper than overview)
-  mysid search "text"          where is it?  [--types kt,rs] [--regex] [--max N] [--group] [--all]
-  mysid graph <symbol>         callers and callees  [--depth N]
+── TOOLS (10 groups — MCP action= or CLI shorthand) ─────────────────────────────────────────
+  read          file/symbol source; File#L10-50 for a slice
+  search        text/regex grep; k=N for semantic top-k
 
-EDIT (always pass code via --stdin to avoid quoting issues)
-  mysid patch <file> --stdin   exact old text / ======= / new text
-  mysid patch_batch <file> --stdin   many hunks in one file, all-or-nothing
-  mysid replace "old" "new"    project-wide rename  [--dry-run first]
+  scanner       action= overview | tree | symbols | graph | context | impact | find_similar | unused
+                CLI: mysid overview File   mysid tree   mysid graph Symbol   mysid context "query"
+                     mysid impact Symbol   mysid find_similar Symbol   mysid unused
 
-INTEL
-  mysid context "query"        smart code bundle for a task (finds + reads relevant functions)
-  mysid impact <symbol>        what breaks if I change X? (transitive callers)
-  mysid find_similar <symbol>  find code doing the same thing
-  mysid unused                 dead code finder  [--paths src/]
+  file          action= patch | write | append | replace | list | mkdir | rename | delete | copy | new
+                CLI: mysid patch File "old" "new"   mysid write path   mysid list folder
+                     mysid replace "old" "new" --dry-run   mysid file new/mv/cp/rm
 
-BUILD
-  mysid build                  build; errors only (full log: .mysid/build.log)
-  mysid build --release        release profile
-  mysid check                  fast type-check only
-  mysid test                   run tests; failures only
+  vcs           action= commit | status | branch | history | checkpoint | diff | restore | bootstrap | publish | purge
+                CLI: mysid commit "msg"   mysid status   mysid diff   mysid checkpoint "label"
 
-── FILE OPS  (mysid file help for all options) ──────────────────────────────────────────────
-  file new/write/append/mkdir/mv/cp/rm   •   deps   •   doctor   •   health   •   convert
+  build         action= build | check | test | release | exec
+                CLI: mysid build   mysid check   mysid test   mysid exec "cmd"
 
-── OTHER  (mysid help remaining for all options) ────────────────────────────────────────────
-  dev   •   exec   •   install   •   vcs commit/status/diff/history/checkpoint/restore
-  skill   •   start   •   clean   •   msvc   •   emsdk
+  android       action= devices | tap | swipe | keyevent | screenshot | goto | scenario | debug | ...
+  dev           start dev server; query= log | status | stop
+  doctor        sub= health | clean | compare | deps
+  workspace     action= get | set | skill | new | convert
 
-Flow: get_workspace → set . → list → overview → read#L → search → graph → patch/patch_batch → build
-Token tip: overview → graph → read slices only. Never read a whole file when a slice will do.
+── FLOW ─────────────────────────────────────────────────────────────────────────────────────
+  get_workspace → set . → list → overview → read#L → search → graph → patch → build → commit
+  Token tip: overview → graph → read slices only. Never read a whole file when a slice will do.
+
+  mysid help <command>         details of any command
+  mysid help --claude          this flow mapped to Claude Code's own tool names
 "#
 }
 

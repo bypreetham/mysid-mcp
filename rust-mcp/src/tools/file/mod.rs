@@ -74,6 +74,7 @@ Usage:\n  \
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::edit::execute_edit;
     use std::fs;
     use std::path::PathBuf;
 

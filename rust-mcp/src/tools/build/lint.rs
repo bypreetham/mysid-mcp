@@ -25,6 +25,17 @@ pub fn execute_lint(params: &Value, default_root: Option<&str>) -> String {
 
     let mut diagnostics: Vec<serde_json::Value> = Vec::new();
 
+    if !is_python && !is_rust {
+        // Nothing here this command knows how to check: say so instead of reporting a clean result.
+        return json!({
+            "success": false,
+            "diagnostics": diagnostics,
+            "summary": format!("Nothing linted: no Python or Rust project in {} (lint covers Python and Rust; for TypeScript use check).", root.display())
+        })
+        .to_string();
+    }
+    let checker = if is_python { "python compileall" } else { "cargo check" };
+
     if is_python {
         let venv_py_win = root.join("venv").join("Scripts").join("python.exe");
         let venv_py_nix = root.join("venv").join("bin").join("python");
@@ -91,6 +102,7 @@ pub fn execute_lint(params: &Value, default_root: Option<&str>) -> String {
 
     json!({
         "success": success,
+        "checker": checker,
         "diagnostics": diagnostics,
         "summary": summary
     })

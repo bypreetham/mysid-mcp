@@ -9,6 +9,28 @@ const DEFAULT_HISTORY: u64 = 5;
 const MAX_HISTORY: u64 = 100;
 use crate::tools::workspace::resolve_existing_root;
 
+/// The "no repository" answer, naming any sub-folder that has its own `.git` (the workspace may be one level too high).
+fn not_a_repo(root: &Path) -> String {
+    let mut inner: Vec<String> = std::fs::read_dir(root)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_type().map_or(false, |t| t.is_dir()) && e.path().join(".git").exists())
+                .map(|e| format!("{}/", e.file_name().to_string_lossy()))
+                .collect()
+        })
+        .unwrap_or_default();
+    inner.sort();
+    if inner.is_empty() {
+        format!("not a git repository: {} (mysid commit or mysid checkpoint creates one)", root.display())
+    } else {
+        format!(
+            "not a git repository: {}, but {} has its own .git: set_workspace to it, or pass workspace_root",
+            root.display(),
+            inner.join(", ")
+        )
+    }
+}
+
 /// `mysid status`: the branch, how it relates to its upstream, and the changed files.
 pub fn execute_status(params: &Value, default_root: Option<&str>) -> String {
     let ws = match resolve_existing_root(params, "workspace_root", default_root) {
@@ -20,7 +42,7 @@ pub fn execute_status(params: &Value, default_root: Option<&str>) -> String {
         return text(false, &format!("ERROR: {}", e));
     }
     if !in_repo(root) {
-        return text(true, "not a git repository here (mysid commit or mysid checkpoint creates one)");
+        return text(true, &not_a_repo(root));
     }
     let o = match git(root, &["status", "--porcelain=v1", "-b", "--untracked-files=all", "--", "."]) {
         Ok(o) if o.code == 0 => o,
@@ -78,7 +100,7 @@ pub fn execute_branch(params: &Value, default_root: Option<&str>) -> String {
     };
     let root = Path::new(&ws);
     if !in_repo(root) {
-        return text(true, "not a git repository here (mysid commit or mysid checkpoint creates one)");
+        return text(true, &not_a_repo(root));
     }
     match git(root, &["branch", "-vv", "--no-color"]) {
         Ok(o) if o.code == 0 && !o.stdout.trim().is_empty() => text(true, o.stdout.lines().take(40).map(|l| l.chars().take(160).collect::<String>()).collect::<Vec<_>>().join("\n").as_str()),

@@ -92,7 +92,8 @@ pub fn handle_request_line(line_text: &str, workspace_mgr: &Arc<Mutex<WorkspaceM
                 if let Some(root_uri) = request.params.get("rootUri").and_then(|v| v.as_str()) {
                     let cleaned = parse_file_uri(root_uri);
                     if Path::new(&cleaned).is_dir() {
-                        workspace_mgr.lock().unwrap().register_and_activate(&cleaned, None);
+                        let root = crate::tools::workspace::project_within(Path::new(&cleaned)).map_or(cleaned, |p| p.to_string_lossy().to_string());
+                        workspace_mgr.lock().unwrap().register_and_activate(&root, None);
                     }
                 } else if let Some(folders) = request.params.get("workspaceFolders").and_then(|v| v.as_array()) {
                     if let Some(first_folder) = folders.first() {
@@ -100,7 +101,12 @@ pub fn handle_request_line(line_text: &str, workspace_mgr: &Arc<Mutex<WorkspaceM
                         if let Some(uri) = first_folder.get("uri").and_then(|u| u.as_str()) {
                             let cleaned = parse_file_uri(uri);
                             if Path::new(&cleaned).is_dir() {
-                                workspace_mgr.lock().unwrap().register_and_activate(&cleaned, alias);
+                                // A folder with no project files of its own: work in the project inside it, and do not
+                                // hang the client's folder name on that inner folder.
+                                match crate::tools::workspace::project_within(Path::new(&cleaned)) {
+                                    Some(inner) => workspace_mgr.lock().unwrap().register_and_activate(&inner.to_string_lossy(), None),
+                                    None => workspace_mgr.lock().unwrap().register_and_activate(&cleaned, alias),
+                                }
                             }
                         }
                     }

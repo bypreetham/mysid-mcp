@@ -120,12 +120,49 @@ fn child_dirs(dir: &Path, hidden: bool) -> (Vec<(String, Counts)>, Counts) {
     (v, loose)
 }
 
-fn package_json_words(root: &Path) -> String {
-    std::fs::read_to_string(root.join("package.json")).unwrap_or_default().to_lowercase()
+/// Names of the packages in package.json's dependency lists: in `root`, else in `source` (a project folder below a
+/// folder that has none of its own).
+fn package_deps(root: &Path, source: Option<&Path>) -> std::collections::BTreeSet<String> {
+    let text = std::fs::read_to_string(root.join("package.json"))
+        .or_else(|e| source.map_or(Err(e), |s| std::fs::read_to_string(s.join("package.json"))))
+        .unwrap_or_default();
+    let mut deps = std::collections::BTreeSet::new();
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+        for key in ["dependencies", "devDependencies", "peerDependencies"] {
+            if let Some(o) = v.get(key).and_then(|d| d.as_object()) {
+                deps.extend(o.keys().map(|k| k.to_lowercase()));
+            }
+        }
+    }
+    deps
+}
+
+/// The framework a package.json names, by exact package name (`next-themes` is not Next.js), plus ` (Vite)` when built
+/// with Vite.
+fn js_framework(deps: &std::collections::BTreeSet<String>) -> Option<String> {
+    let fw = [
+        ("next", "Next.js"),
+        ("nuxt", "Nuxt"),
+        ("@sveltejs/kit", "SvelteKit"),
+        ("@angular/core", "Angular"),
+        ("vue", "Vue"),
+        ("svelte", "Svelte"),
+        ("react", "React"),
+        ("express", "Express"),
+    ]
+    .iter()
+    .find(|(k, _)| deps.contains(*k))
+    .map(|(_, v)| *v)?;
+    let vite = deps.contains("vite") && !matches!(fw, "Next.js" | "Nuxt" | "SvelteKit");
+    Some(if vite { format!("{} (Vite)", fw) } else { fw.to_string() })
 }
 
 /// `TypeScript/React`, `Kotlin (Android)`, `Rust`, ...
 fn stack_label(root: &Path, exts: &BTreeMap<String, usize>) -> String {
+    stack_label_in(root, None, exts)
+}
+
+fn stack_label_in(root: &Path, source: Option<&Path>, exts: &BTreeMap<String, usize>) -> String {
     let mut by_lang: BTreeMap<&str, usize> = BTreeMap::new();
     for (e, n) in exts {
         if let Some(l) = language_of(e) {
@@ -135,14 +172,10 @@ fn stack_label(root: &Path, exts: &BTreeMap<String, usize>) -> String {
     let Some((lang, _)) = by_lang.iter().max_by_key(|(_, n)| **n) else {
         return "no recognised code".to_string();
     };
-    let pkg = package_json_words(root);
     let has = |e: &str| exts.contains_key(e);
     let mut label = lang.to_string();
     if matches!(*lang, "TypeScript" | "JavaScript") {
-        let fw = [("next", "Next.js"), ("react", "React"), ("vue", "Vue"), ("svelte", "Svelte"), ("angular", "Angular"), ("express", "Express")]
-            .iter()
-            .find(|(k, _)| pkg.contains(&format!("\"{}", k)) || pkg.contains(&format!("@{}", k)))
-            .map(|(_, v)| *v);
+        let fw = js_framework(&package_deps(root, source));
         label = match fw {
             Some(f) => format!("{}/{}", lang, f),
             None if has("tsx") || has("jsx") => format!("{}/React", lang),
@@ -193,7 +226,7 @@ pub fn workspace_map(root: &Path, all: bool) -> String {
         out.push(format!("source root: ./ ({})  - {} code file(s) in the project folder itself", label, loose.code));
     } else if let Some((name, counts)) = &source {
         let dir = root.join(name);
-        let label = stack_label(root, &counts.exts);
+        let label = stack_label_in(root, Some(&dir), &counts.exts);
         let entry = entry_point(root, &dir).map_or(String::new(), |e| format!(" · entry: {}", e));
         out.push(format!("source root: {}/ ({}, {} code files){}", name, label, counts.code, entry));
         // Second level, following a single dominant folder down (app/ -> app/src/main/java/...) until the code splits.
@@ -413,6 +446,16 @@ mod tests {
     use super::*;
     use std::fs;
 
+    #[test]
+    fn the_framework_comes_from_exact_package_names() {
+        let deps = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<std::collections::BTreeSet<_>>();
+        // next-themes is a React library, not Next.js
+        assert_eq!(js_framework(&deps(&["react", "react-dom", "next-themes", "vite"])).as_deref(), Some("React (Vite)"));
+        assert_eq!(js_framework(&deps(&["next", "react"])).as_deref(), Some("Next.js"));
+        assert_eq!(js_framework(&deps(&["@nextui-org/react", "react"])).as_deref(), Some("React"));
+        assert_eq!(js_framework(&deps(&["lodash"])), None);
+    }
+
     fn put(root: &Path, rel: &str, content: &str) {
         let p = root.join(rel);
         fs::create_dir_all(p.parent().unwrap()).unwrap();
@@ -549,7 +592,8 @@ pub fn quick_commands(root: &Path) -> serde_json::Value {
     let code_dirs: Vec<&(String, Counts)> = dirs.iter().filter(|(_, c)| c.code > 0).collect();
     let source = code_dirs.first();
     let exts = source.map(|(_, c)| &c.exts).unwrap_or(&loose.exts);
-    let stack = stack_label(root, exts);
+    let source_dir = source.map(|(n, _)| root.join(n));
+    let stack = stack_label_in(root, source_dir.as_deref(), exts);
 
     // ── quick: the commands covering 90% of tasks ─────────────────────────
     let quick = json!({

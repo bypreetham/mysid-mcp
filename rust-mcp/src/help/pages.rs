@@ -491,9 +491,12 @@ Description:\n  \
   Optional: mysid already finds the project from the folder you run it in. `set` pins a project (a path or a\n  \
   registered name) for commands run from THIS folder and the ones below it, by THIS session (the agent or terminal\n  \
   that ran it: another agent sharing the folder keeps its own choice, and yours survives the shell being reset).\n  \
-  Prints the project's top-level entries. (`set_workspace` is the same command.)\n\n\
+  Prints the source root and the folders worth looking at. (`set_workspace` is the same command.)\n  \
+  A folder with no project files (.git, package.json, ...) is replaced by the one project folder inside it.\n  \
+  Names: the shared registry gets the folder name if it is free, or only --alias <name> when given. A name that\n  \
+  already belongs to another folder is never moved without --replace_alias.\n\n\
 Usage:\n  \
-  mysid set <path | name>\n\n\
+  mysid set <path | name> [--alias <name>] [--replace_alias] [--verbose]\n\n\
 Examples:\n  \
   mysid set E:\\Hypersonus\\v44\n"
         ),

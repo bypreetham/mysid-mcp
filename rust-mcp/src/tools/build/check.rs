@@ -71,8 +71,8 @@ pub fn execute_check(params: &Value, default_root: Option<&str>) -> String {
     };
     let root = Path::new(&workspace_root);
     if !root.join("tsconfig.json").exists() {
-        // Not a TypeScript project: the older `check` meant lint.
-        return super::lint::execute_lint(params, default_root);
+        // Not a TypeScript project: the older `check` meant lint. Say which checker ran, or that none did.
+        return lint_fallback(root, params, default_root);
     }
     let timeout = ["timeout", "timeout_secs"].iter().find_map(|k| params.get(*k).and_then(|v| v.as_u64())).unwrap_or(DEFAULT_TIMEOUT_SECS);
     let started = Instant::now();
@@ -107,6 +107,58 @@ pub fn execute_check(params: &Value, default_root: Option<&str>) -> String {
     out(false, &lines.join("\n"))
 }
 
+/// Sub-folders (one level down) that have a tsconfig.json: named when the workspace itself has none.
+fn nested_tsconfigs(root: &Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(root)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.file_type().map_or(false, |t| t.is_dir()) && e.path().join("tsconfig.json").exists())
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .filter(|n| !n.starts_with('.') && n != "node_modules")
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+/// `check` outside a TypeScript project: run lint, and report it as a lint (which checker) rather than as a type-check.
+fn lint_fallback(root: &Path, params: &Value, default_root: Option<&str>) -> String {
+    let raw = super::lint::execute_lint(params, default_root);
+    let v: Value = serde_json::from_str(&raw).unwrap_or_default();
+    let checker = v.get("checker").and_then(|c| c.as_str());
+    let Some(checker) = checker else {
+        let nested = nested_tsconfigs(root);
+        let hint = if nested.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "\n{} has a tsconfig.json: set_workspace to it, or pass workspace_root={}",
+                nested.iter().map(|n| format!("{}/", n)).collect::<Vec<_>>().join(", "),
+                root.join(&nested[0]).display()
+            )
+        };
+        return out(
+            false,
+            &format!("CHECK NOT RUN - nothing was type-checked: {} has no tsconfig.json, Cargo.toml or Python project.{}", root.display(), hint),
+        );
+    };
+    let diags = v.get("diagnostics").and_then(|d| d.as_array()).cloned().unwrap_or_default();
+    if diags.is_empty() {
+        return out(true, &format!("CHECK OK (no tsconfig.json; ran lint: {})", checker));
+    }
+    let mut lines = vec![format!("CHECK FAILED (no tsconfig.json; ran lint: {}) - {} error(s)", checker, diags.len())];
+    lines.extend(diags.iter().take(ERRORS_SHOWN).map(|d| {
+        format!(
+            "  {}:{}: {}",
+            d.get("file").and_then(|x| x.as_str()).unwrap_or("?"),
+            d.get("line").and_then(|x| x.as_u64()).unwrap_or(0),
+            d.get("message").and_then(|x| x.as_str()).unwrap_or("")
+        )
+    }));
+    out(false, &lines.join("\n"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,8 +177,14 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mysid_check_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
+        std::fs::create_dir_all(dir.join("frontend")).unwrap();
+        std::fs::write(dir.join("frontend/tsconfig.json"), "{}").unwrap();
+        // Nothing to check here: it must not read as a success, and it points at the TypeScript project below.
         let r = execute_check(&json!({ "workspace_root": dir.to_string_lossy() }), None);
-        assert!(!r.contains("CHECK"), "{}", r);
+        let v: Value = serde_json::from_str(&r).unwrap();
+        let text = v["output"].as_str().unwrap();
+        assert_eq!(v["success"], json!(false), "{}", r);
+        assert!(text.starts_with("CHECK NOT RUN") && text.contains("frontend/"), "{}", text);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

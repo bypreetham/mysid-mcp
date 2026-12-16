@@ -99,6 +99,39 @@ pub fn find_project_root(start: &Path) -> Option<PathBuf> {
     None
 }
 
+fn has_marker(dir: &Path) -> bool {
+    PROJECT_MARKERS.iter().any(|m| dir.join(m).exists())
+}
+
+/// For a folder with no project files of its own (`demo-med/` holding `demo-med/frontend/`), the project inside it: the
+/// only sub-folder with project files, or, when there are several, the one that holds most of the code. None when the
+/// folder is a project itself or no single sub-folder qualifies.
+pub fn project_within(dir: &Path) -> Option<PathBuf> {
+    if !dir.is_dir() || has_marker(dir) {
+        return None;
+    }
+    let mut candidates: Vec<PathBuf> = std::fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter(|e| e.file_type().map_or(false, |t| t.is_dir()))
+        .filter(|e| {
+            let n = e.file_name().to_string_lossy().to_lowercase();
+            !n.starts_with('.') && n != "node_modules" && n != "target"
+        })
+        .map(|e| e.path())
+        .filter(|p| has_marker(p))
+        .collect();
+    match candidates.len() {
+        0 => None,
+        1 => candidates.pop(),
+        _ => {
+            let source = super::scanner::orient::source_root_of(dir);
+            let top = source.split('/').next().unwrap_or("").to_string();
+            candidates.into_iter().find(|c| !top.is_empty() && top != "." && c.file_name().map_or(false, |n| n.to_string_lossy() == top))
+        }
+    }
+}
+
 /// Project root for the current directory: nearest marker-bearing ancestor, else the directory
 /// itself when it is an ordinary folder.
 fn infer_from_cwd() -> Option<PathBuf> {
@@ -114,6 +147,8 @@ pub enum Source {
     Pin,
     /// The project around the current folder.
     Project,
+    /// The current folder has no project files, but one project folder sits inside it.
+    Nested,
     /// The old machine-wide saved workspace: used only when the current folder says nothing.
     Saved,
 }
@@ -123,6 +158,7 @@ fn source_text(s: Source) -> &'static str {
         Source::Env => "the MYSID_WORKSPACE environment variable",
         Source::Pin => "a `mysid set` pin for this folder (made in this session)",
         Source::Project => "the project around the current folder",
+        Source::Nested => "the project folder inside the current folder (the current folder has no .git, package.json or other project file)",
         Source::Saved => "the saved workspace (the current folder is not inside a project)",
     }
 }
@@ -161,8 +197,14 @@ pub fn resolve_for_session(
             }
         }
     }
-    if let Some(root) = find_project_root(cwd).or_else(|| if is_valid_project_dir(cwd) { Some(cwd.to_path_buf()) } else { None }) {
+    if let Some(root) = find_project_root(cwd) {
         return Some((root, Source::Project));
+    }
+    if is_valid_project_dir(cwd) {
+        if let Some(inner) = project_within(cwd) {
+            return Some((inner, Source::Nested));
+        }
+        return Some((cwd.to_path_buf(), Source::Project));
     }
     saved.filter(|s| Path::new(s).is_dir()).map(|s| (PathBuf::from(s), Source::Saved))
 }
@@ -297,6 +339,8 @@ pub struct WorkspaceManager {
     pub pins: HashMap<String, String>,
     /// How `current` was chosen, for `get_workspace`.
     pub resolved_from: Option<&'static str>,
+    /// Things the next `set_workspace` reply must say (an alias kept or refused, a folder swapped for the project in it).
+    pub notes: Vec<String>,
     /// One-shot command line (as opposed to the long-lived MCP server).
     cli: bool,
     /// The agent or terminal this command runs under (see `session`): pins are filed under it.
@@ -311,7 +355,7 @@ impl WorkspaceManager {
         let cwd = std::env::current_dir().unwrap_or_default();
         let env_ws = std::env::var("MYSID_WORKSPACE").ok();
         if let Some((root, source)) = resolve_for(env_ws.as_deref(), &cwd, &HashMap::new(), None) {
-            mgr.activate(&root.to_string_lossy(), source != Source::Env);
+            mgr.activate(&root.to_string_lossy(), source != Source::Env && has_marker(&root));
             mgr.resolved_from = Some(source_text(source));
         }
         if mgr.current.is_none() {
@@ -338,7 +382,7 @@ impl WorkspaceManager {
         let saved = mgr.persisted_current.clone().or_else(read_legacy_workspace);
         mgr.session = super::session::current();
         if let Some((root, source)) = resolve_for_session(env_ws.as_deref(), mgr.session.as_deref(), &cwd, &mgr.pins, saved.as_deref()) {
-            mgr.activate(&root.to_string_lossy(), matches!(source, Source::Project));
+            mgr.activate(&root.to_string_lossy(), matches!(source, Source::Project | Source::Nested) && has_marker(&root));
             mgr.resolved_from = Some(source_text(source));
             if source == Source::Saved {
                 mgr.notice = Some(format!(
@@ -367,6 +411,7 @@ impl WorkspaceManager {
             notice: None,
             pins: HashMap::new(),
             resolved_from: None,
+            notes: Vec::new(),
             cli: false,
             session: None,
         }
@@ -460,6 +505,13 @@ impl WorkspaceManager {
     }
 
     pub fn register_and_activate(&mut self, path_str: &str, custom_alias: Option<&str>) {
+        self.register_and_activate_with(path_str, custom_alias, false);
+    }
+
+    /// Activates `path_str` and names it in the shared alias registry. An explicit alias is the only name added; without
+    /// one the folder name is used. An alias that already names a different folder is never moved silently: the folder
+    /// name is simply not added, and an explicit alias is moved only with `replace_alias`. Either way `notes` says so.
+    pub fn register_and_activate_with(&mut self, path_str: &str, custom_alias: Option<&str>, replace_alias: bool) {
         let path = Path::new(path_str);
         let final_path = if let Ok(canonical) = path.canonicalize() {
             canonical.to_string_lossy().trim_start_matches(r"\\?\").to_string()
@@ -468,17 +520,44 @@ impl WorkspaceManager {
         };
 
         let before = self.registry.clone();
+        let same = |a: &str, b: &str| canon_lower(Path::new(a)) == canon_lower(Path::new(b));
 
-        // Register by folder name (e.g. "mysid-mcp")
-        if let Some(name) = Path::new(&final_path).file_name().and_then(|n| n.to_str()) {
-            self.registry.insert(name.to_lowercase(), final_path.clone());
-        }
-
-        // Register custom alias if provided
-        if let Some(alias) = custom_alias {
-            let trimmed = alias.trim().to_lowercase();
-            if !trimmed.is_empty() {
-                self.registry.insert(trimmed, final_path.clone());
+        let explicit = custom_alias.map(|a| a.trim().to_lowercase()).filter(|a| !a.is_empty());
+        match explicit {
+            Some(alias) => match self.registry.get(&alias).cloned() {
+                Some(old) if !same(&old, &final_path) && !replace_alias => self.notes.push(format!(
+                    "alias '{}' already points to {}; left unchanged. Pass replace_alias=true to move it, or choose another alias.",
+                    alias, old
+                )),
+                Some(old) if !same(&old, &final_path) => {
+                    self.notes.push(format!("alias '{}' moved from {} to {}", alias, old, final_path));
+                    self.registry.insert(alias, final_path.clone());
+                }
+                Some(_) => {}
+                None => {
+                    self.registry.insert(alias, final_path.clone());
+                }
+            },
+            None => {
+                // Register by folder name (e.g. "mysid-mcp") only when that name is free or already ours.
+                if let Some(name) = Path::new(&final_path).file_name().and_then(|n| n.to_str()) {
+                    let name = name.to_lowercase();
+                    match self.registry.get(&name).cloned() {
+                        Some(old) if !same(&old, &final_path) => {
+                            let ours = self.registry.iter().any(|(_, p)| same(p, &final_path));
+                            if !ours {
+                                self.notes.push(format!(
+                                    "alias '{}' already points to {}; left unchanged, so this folder has no alias. Pass alias=<name> to add one.",
+                                    name, old
+                                ));
+                            }
+                        }
+                        Some(_) => {}
+                        None => {
+                            self.registry.insert(name, final_path.clone());
+                        }
+                    }
+                }
             }
         }
 
@@ -489,7 +568,9 @@ impl WorkspaceManager {
         }
     }
 
-    pub fn switch_workspace(&mut self, query: &str) -> Result<String, String> {
+    /// `set_workspace`: activates a folder or alias, adds `alias` (see `register_and_activate_with`), and when the folder
+    /// holds no project files but one project folder sits inside it, uses that one and says so in `notes`.
+    pub fn switch_workspace_with(&mut self, query: &str, alias: Option<&str>, replace_alias: bool) -> Result<String, String> {
         let trimmed = query.trim();
         if trimmed.is_empty() {
             return Err("Cannot switch to empty workspace path or alias.".to_string());
@@ -497,19 +578,23 @@ impl WorkspaceManager {
 
         // 1. Check alias in registry (e.g., "mysid-mcp", "hypersonus", "backend")
         let lower = trimmed.to_lowercase();
-        if let Some(target) = self.registry.get(&lower).cloned() {
-            if Path::new(&target).is_dir() {
-                self.current = Some(target.clone());
-                self.pin_here(&target);
-                return Ok(target);
+        let target = match self.registry.get(&lower).cloned().filter(|t| Path::new(t).is_dir()) {
+            Some(t) => Some(t),
+            // 2. Try directly resolving as a path on disk
+            None if Path::new(trimmed).is_dir() => Some(trimmed.to_string()),
+            None => None,
+        };
+        if let Some(mut target) = target {
+            if let Some(inner) = project_within(Path::new(&target)) {
+                self.notes.push(format!(
+                    "{} has no project files (.git, package.json, ...); using the project inside it: {}",
+                    target,
+                    inner.display()
+                ));
+                target = inner.to_string_lossy().to_string();
             }
-        }
-
-        // 2. Try directly resolving as a path on disk
-        let path = Path::new(trimmed);
-        if path.is_dir() {
-            self.register_and_activate(trimmed, None);
-            let active = self.current.clone().unwrap_or_else(|| trimmed.to_string());
+            self.register_and_activate_with(&target, alias, replace_alias);
+            let active = self.current.clone().unwrap_or(target);
             self.pin_here(&active);
             return Ok(active);
         }
@@ -758,6 +843,65 @@ mod resolver_tests {
         let mut old = HashMap::new();
         old.insert(pin_key(None, &shared), a.to_string_lossy().to_string());
         assert_eq!(resolve_for_session(None, None, &shared, &old, None).unwrap().1, Source::Pin);
+        let _ = fs::remove_dir_all(&top);
+    }
+
+    fn manager() -> WorkspaceManager {
+        // No load_registry: tests must not read or write the real registry file.
+        WorkspaceManager::empty()
+    }
+
+    #[test]
+    fn an_alias_that_names_another_folder_is_never_moved_silently() {
+        let top = std::env::temp_dir().join(format!("mysid_ws_alias_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&top);
+        let (old, new) = (top.join("sales/frontend"), top.join("demo/frontend"));
+        fs::create_dir_all(&old).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        let mut m = manager();
+        m.registry.insert("frontend".into(), old.canonicalize().unwrap().to_string_lossy().to_string());
+
+        // Folder name taken by another folder: kept, and the reply says so.
+        m.register_and_activate_with(&new.to_string_lossy(), None, false);
+        assert!(same_path(&m.registry["frontend"], &old));
+        assert!(m.notes.iter().any(|n| n.contains("'frontend' already points to")), "{:?}", m.notes);
+
+        // An explicit alias is the only name added: `frontend` still names the other folder.
+        m.notes.clear();
+        m.register_and_activate_with(&new.to_string_lossy(), Some("demo-med-frontend"), false);
+        assert!(same_path(&m.registry["demo-med-frontend"], &new));
+        assert!(same_path(&m.registry["frontend"], &old));
+        assert!(m.notes.is_empty(), "{:?}", m.notes);
+
+        // An explicit alias that names another folder moves only with replace_alias.
+        m.register_and_activate_with(&new.to_string_lossy(), Some("frontend"), false);
+        assert!(same_path(&m.registry["frontend"], &old));
+        m.register_and_activate_with(&new.to_string_lossy(), Some("frontend"), true);
+        assert!(same_path(&m.registry["frontend"], &new));
+        let _ = fs::remove_dir_all(&top);
+    }
+
+    fn same_path(a: &str, b: &Path) -> bool {
+        canon_lower(Path::new(a)) == canon_lower(b)
+    }
+
+    #[test]
+    fn a_folder_without_project_files_resolves_to_the_project_inside_it() {
+        let top = std::env::temp_dir().join(format!("mysid_ws_nested_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&top);
+        let parent = top.join("demo-med");
+        fs::create_dir_all(parent.join("frontend/.git")).unwrap();
+        fs::write(parent.join("frontend/package.json"), "{}").unwrap();
+        fs::create_dir_all(parent.join("notes")).unwrap();
+        let inner = parent.join("frontend");
+        assert!(same_path(&project_within(&parent).unwrap().to_string_lossy(), &inner));
+        assert!(project_within(&inner).is_none(), "a project is not replaced by anything inside it");
+        let (r, s) = resolve_for(None, &parent, &HashMap::new(), None).unwrap();
+        assert_eq!((canon_lower(&r), s), (canon_lower(&inner), Source::Nested));
+        // set_workspace on the parent lands on the project and says why.
+        let mut m = manager();
+        let got = m.switch_workspace_with(&parent.to_string_lossy(), None, false).unwrap();
+        assert!(same_path(&got, &inner) && m.notes.iter().any(|n| n.contains("no project files")), "{} {:?}", got, m.notes);
         let _ = fs::remove_dir_all(&top);
     }
 
